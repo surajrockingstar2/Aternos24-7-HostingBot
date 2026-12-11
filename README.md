@@ -56,6 +56,15 @@ Set your Minecraft username in `settings.json` → `"commands": { "enabled": tru
 | `!weather` | Says whether it's clear, raining or a thunderstorm (when you can sleep) |
 | `!health` | Says its health and food, e.g. "Health 18/20, food 15/20." |
 | `!help` | Lists all commands in chat |
+| `!say <message>` | Says something in chat |
+| `!players` | Lists who is online |
+| `!goto <x> <z>` or `!goto <x> <y> <z>` | Walks to coordinates |
+| `!equip <item>` | Holds an item, e.g. `!equip diamond_pickaxe` |
+| `!eat` | Eats its best safe food now |
+| `!armor` | Puts on the best armor it carries |
+| `!deposit <item> [count]` / `!deposit all` | Puts items into the nearest chest or barrel within 32 blocks |
+| `!withdraw <item> [count]` | Takes items out of the nearest chest or barrel |
+| `!fish` | Fishes with a `fishing_rod` in water within 8 blocks until `!stop` |
 | `!inv` | Lists its inventory |
 | `!stop` | Stops everything and goes back to its normal AFK movement |
 
