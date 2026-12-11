@@ -19,8 +19,8 @@
   },
   "utils": {
     "auto-auth": {
-      "enabled": false,
-      "password": "chalol78"
+      "enabled": true,
+      "password": ""
     },
     "anti-afk": {
       "enabled": true,

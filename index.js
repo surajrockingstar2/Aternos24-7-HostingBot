@@ -701,41 +701,38 @@ function initializeModules(bot, mcData, defaultMove) {
     }
   }
 
-  // ---------- AUTO AUTH (REACTIVE) ----------
-  if (config.utils['auto-auth'] && config.utils['auto-auth'].enabled) {
-    const password = config.utils['auto-auth'].password;
-    let authHandled = false;
+  // ---------- AUTO AUTH (AuthMe and similar login plugins) ----------
+  // The password comes from the AUTH_PASSWORD environment variable (Render > Environment),
+  // so it never sits in this public repo. settings.json's password is only a local fallback.
+  const authPassword = process.env.AUTH_PASSWORD || (config.utils['auto-auth'] && config.utils['auto-auth'].password);
+  if (config.utils['auto-auth'] && config.utils['auto-auth'].enabled && !authPassword) {
+    console.log('[Auth] Auto-login is on but no password is set: add AUTH_PASSWORD in Render');
+  } else if (config.utils['auto-auth'] && config.utils['auto-auth'].enabled) {
+    let loggedIn = false;
+    let lastSent = 0;
 
-    const tryAuth = (type) => {
-      if (authHandled || !bot || !botState.connected) return;
-      authHandled = true;
-      if (type === 'register') {
-        bot.chat(`/register ${password} ${password}`);
-        console.log('[Auth] Detected register prompt - sent /register');
-      } else {
-        bot.chat(`/login ${password}`);
-        console.log('[Auth] Detected login prompt - sent /login');
-      }
+    const send = (type) => {
+      if (loggedIn || !bot || !botState.connected || Date.now() - lastSent < 5000) return;
+      lastSent = Date.now();
+      bot.chat(type === 'register' ? `/register ${authPassword} ${authPassword}` : `/login ${authPassword}`);
+      console.log(`[Auth] Sent /${type}`);
     };
 
-    bot.on('messagestr', (message) => {
-      if (authHandled) return;
+    bot.on('messagestr', (message, position) => {
+      if (loggedIn || position === 'chat') return; // only the server's own messages, never player chat
       const msg = message.toLowerCase();
-      if (msg.includes('/register') || msg.includes('register ') || msg.includes('지정된 비밀번호')) {
-        tryAuth('register');
-      } else if (msg.includes('/login') || msg.includes('login ') || msg.includes('로그인')) {
-        tryAuth('login');
+      if (msg.includes('successful') || msg.includes('already logged in')) {
+        loggedIn = true;
+        console.log('[Auth] Logged in');
+      } else if (msg.includes('/register') || msg.includes('지정된 비밀번호')) {
+        send('register'); // AuthMe repeats its prompt every few seconds, so this retries until it works
+      } else if (msg.includes('/login') || msg.includes('로그인')) {
+        send('login');
       }
     });
 
-    // Failsafe: if no prompt after 10s, try login anyway
-    setTimeout(() => {
-      if (!authHandled && bot && botState.connected) {
-        console.log('[Auth] No prompt detected after 10s, sending /login as failsafe');
-        bot.chat(`/login ${password}`);
-        authHandled = true;
-      }
-    }, 10000);
+    // Failsafe: if no prompt arrived in 10s (e.g. it came before this listener), try logging in
+    setTimeout(() => { if (!loggedIn && lastSent === 0) send('login'); }, 10000);
   }
 
   // ---------- CHAT MESSAGES ----------
