@@ -216,6 +216,9 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       await bot.pathfinder.goto(new goals.GoalFollow(player, 2));
       await commands.drop(bot.players[owner]?.entity ?? player, args);
     },
+    where() {
+      say(`I'm at ${location()}.`);
+    },
     help() {
       // Built from the command list, so new commands show up here automatically.
       say(`Commands: ${Object.keys(commands).map(name => '!' + name).join(' ')}. Example: !give oak_log 16`);
@@ -286,6 +289,13 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     }, 1000);
   });
 
+  // e.g. "120, 64, -35 in the overworld"
+  function location() {
+    const { x, y, z } = bot.entity.position.floored();
+    const dimension = String(bot.game.dimension).replace('minecraft:', '').replace(/_/g, ' ');
+    return `${x}, ${y}, ${z} in the ${dimension}`;
+  }
+
   // Why !drop or !give can't hand over `name`, or null if it can.
   function dropProblem(name, command) {
     if (!name) return `Usage: !${command} <item> [count], or !${command} all`;
@@ -307,10 +317,9 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     const player = bot.players[owner]?.entity;
     if (!player && ['come', 'follow', 'give'].includes(cmd.name)) {
       // Servers only send a player's position within ~48 blocks, so say where to find the bot.
-      const { x, y, z } = bot.entity.position.floored();
-      return say(`I can't see you. I'm at ${x}, ${y}, ${z}; come within about 40 blocks.`);
+      return say(`I can't see you. I'm at ${location()}; come within about 40 blocks.`);
     }
-    if (!['inv', 'stop', 'drop', 'help'].includes(cmd.name)) { // these don't move the bot
+    if (!['inv', 'stop', 'drop', 'help', 'where'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
     }
