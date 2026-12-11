@@ -51,6 +51,7 @@ Set your Minecraft username in `settings.json` → `"commands": { "enabled": tru
 | `!drop <item> [count]` | Throws items towards you, e.g. `!drop cobblestone 32`; without a count it drops all of that item. `!drop all` empties its inventory |
 | `!give <item> [count]` | Walks to you and throws you the items, e.g. `!give oak_log 16`; `!give all` hands over everything |
 | `!where` | Says its coordinates and dimension, e.g. "I'm at 120, 64, -35 in the overworld." |
+| `!health` | Says its health and food, e.g. "Health 18/20, food 15/20." |
 | `!help` | Lists all commands in chat |
 | `!inv` | Lists its inventory |
 | `!stop` | Stops everything and goes back to its normal AFK movement |
