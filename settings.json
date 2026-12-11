@@ -89,6 +89,9 @@
   "chat": {
     "respond": true
   },
+  "map": {
+    "seed": "856192297105983400"
+  },
   "commands": {
     "enabled": true,
     "owner": "Bw26"

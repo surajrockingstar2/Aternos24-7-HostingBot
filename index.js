@@ -4,7 +4,7 @@ const mineflayer = require('mineflayer');
 const { Movements, pathfinder, goals } = require('mineflayer-pathfinder');
 const { GoalBlock } = goals;
 const config = require('./settings.json');
-const { commandModule, makePasswordCheck, invalidMovement, terrainCode, TERRAIN } = require('./commands');
+const { commandModule, makePasswordCheck, invalidMovement, terrainCode, TERRAIN, seedMapUrl } = require('./commands');
 const express = require('express');
 const http = require('http');
 const https = require('https');
@@ -132,6 +132,7 @@ function statusPage() {
   const name = escapeHtml(config.name);
   const server = escapeHtml(`${config.server.ip}:${config.server.port}`);
   const owner = escapeHtml((config.commands && config.commands.owner) || 'the owner');
+  const seed = config.map && /^-?\d+$/.test(String(config.map.seed)) ? String(config.map.seed) : '';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -165,7 +166,7 @@ function statusPage() {
       <section class="card" aria-labelledby="map-label">
         <div class="map-head">
           <p class="label" id="map-label">Terrain around the bot</p>
-          <span class="mono hint" id="chunk">Waiting for position</span>
+          <span class="mono hint"><span id="chunk">Waiting for position</span>${seed ? ' · <a id="seed-map" href="#" target="_blank" rel="noopener">Seed map</a>' : ''}</span>
         </div>
         <div class="map" id="map" role="img" aria-label="Map of the terrain in a 32 by 32 block area around the bot"></div>
         <div class="map-foot mono"><span>North up, 32 × 32 blocks</span><span id="local"></span></div>
@@ -246,6 +247,7 @@ function statusPage() {
           $('coords').innerText = x + ', ' + y + ', ' + z;
           $('chunk').innerText = 'Chunk ' + Math.floor(x / 16) + ', ' + Math.floor(z / 16);
           $('local').innerText = 'Centre ' + x + ', ' + z;
+          if (data.seedMap && $('seed-map')) $('seed-map').href = data.seedMap;
         }
         if (data.status === 'connected') await updateMap();
         $('updated').innerText = 'Updated ' + new Date().toLocaleTimeString();
@@ -376,6 +378,9 @@ app.get('/health', (req, res) => {
     dimension: (bot && bot.game) ? bot.game.dimension : null,
     health: (bot && botState.connected) ? bot.health : null,
     food: (bot && botState.connected) ? bot.food : null,
+    seedMap: (config.map && bot && bot.entity)
+      ? seedMapUrl(config.map.seed, bot.entity.position.x, bot.entity.position.z, bot.game && bot.game.dimension)
+      : null,
     lastActivity: botState.lastActivity,
     reconnectAttempts: botState.reconnectAttempts,
     memoryUsage: process.memoryUsage().heapUsed / 1024 / 1024

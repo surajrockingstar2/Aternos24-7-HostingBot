@@ -91,6 +91,14 @@ function terrainCode(block) {
   return 'b';
 }
 
+// Chunkbase seed-map link for the world seed, centred on (x, z) in the given dimension.
+// The seed stays a string: seeds go past 2^53, where JavaScript numbers lose digits.
+function seedMapUrl(seed, x, z, dimension = 'overworld') {
+  if (!/^-?\d+$/.test(String(seed))) return null;
+  const dim = String(dimension).replace('minecraft:', '').replace('the_', '');
+  return `https://www.chunkbase.com/apps/seed-map#seed=${seed}&dimension=${dim}&x=${Math.floor(x)}&z=${Math.floor(z)}&zoom=0`;
+}
+
 // Minecraft time of day in ticks (0 = 06:00, 24000 per day) as a clock, e.g. 18000 -> "00:00".
 function clockTime(ticks) {
   const minutes = Math.floor(((ticks / 1000 + 6) % 24) * 60);
@@ -554,4 +562,4 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   };
 }
 
-module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement, terrainCode, TERRAIN };
+module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement, terrainCode, TERRAIN, seedMapUrl };

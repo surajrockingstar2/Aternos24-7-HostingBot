@@ -88,3 +88,12 @@ test('sorts blocks into map terrain types, seeing through plants and air', () =>
   assert.strictEqual(code('short_grass', 'empty'), null);
   assert.strictEqual(code('torch', 'empty'), null);
 });
+
+test('builds a Chunkbase seed-map link without losing seed digits', () => {
+  const { seedMapUrl } = require('./commands');
+  assert.strictEqual(seedMapUrl('856192297105983400', 120.7, -35.2, 'minecraft:overworld'),
+    'https://www.chunkbase.com/apps/seed-map#seed=856192297105983400&dimension=overworld&x=120&z=-36&zoom=0');
+  assert.match(seedMapUrl('-42', 0, 0, 'the_nether'), /seed=-42&dimension=nether/);
+  assert.strictEqual(seedMapUrl('', 0, 0), null);
+  assert.strictEqual(seedMapUrl('not a seed', 0, 0), null);
+});
