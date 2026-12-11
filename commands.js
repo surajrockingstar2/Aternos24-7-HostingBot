@@ -301,7 +301,11 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   }
   async function execute(cmd) {
     const player = bot.players[owner]?.entity;
-    if (!player && ['come', 'follow', 'give'].includes(cmd.name)) return say("I can't see you.");
+    if (!player && ['come', 'follow', 'give'].includes(cmd.name)) {
+      // Servers only send a player's position within ~48 blocks, so say where to find the bot.
+      const { x, y, z } = bot.entity.position.floored();
+      return say(`I can't see you. I'm at ${x}, ${y}, ${z}; come within about 40 blocks.`);
+    }
     if (!['inv', 'stop', 'drop'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
