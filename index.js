@@ -4,7 +4,7 @@ const mineflayer = require('mineflayer');
 const { Movements, pathfinder, goals } = require('mineflayer-pathfinder');
 const { GoalBlock } = goals;
 const config = require('./settings.json');
-const { commandModule } = require('./commands');
+const { commandModule, makePasswordCheck } = require('./commands');
 const express = require('express');
 const http = require('http');
 const https = require('https');
@@ -91,6 +91,7 @@ app.get('/', (req, res) => {
           }
           
           .card:hover { transform: translateX(5px); }
+          form.card:hover { transform: none; } /* don't slide while typing */
 
           .label {
             font-size: 0.75rem;
@@ -169,6 +170,44 @@ app.get('/', (req, res) => {
             filter: brightness(1.1);
           }
 
+          .field {
+            display: block;
+            font-size: 0.875rem;
+            color: var(--text-dim);
+            margin-bottom: 0.75rem;
+          }
+
+          .field input {
+            display: block;
+            width: 100%;
+            box-sizing: border-box;
+            margin-top: 0.25rem;
+            padding: 0.625rem 0.75rem;
+            border-radius: 0.5rem;
+            border: 1px solid #374151;
+            background: var(--bg);
+            color: var(--text-main);
+            font: inherit;
+          }
+
+          .send {
+            padding: 0.625rem 1.25rem;
+            border: 0;
+            border-radius: 0.5rem;
+            background: var(--accent);
+            color: #0f172a;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+          }
+
+          #cmd-output {
+            white-space: pre-wrap;
+            margin: 0.75rem 0 0;
+            color: var(--text-main);
+            font-size: 0.875rem;
+          }
+
           .footer {
             margin-top: 1.5rem;
             font-size: 0.8125rem;
@@ -204,6 +243,18 @@ app.get('/', (req, res) => {
             <div class="label">Server</div>
             <div class="value" style="font-size: 1.1rem; color: #5eead4;">${config.server.ip}</div>
           </div>
+
+          <form class="card" id="cmd-form">
+            <div class="label">Send a command</div>
+            <label class="field">Password
+              <input type="password" id="cmd-password" autocomplete="current-password" required>
+            </label>
+            <label class="field">Command
+              <input type="text" id="cmd-text" placeholder="!inv" autocomplete="off" required>
+            </label>
+            <button type="submit" class="send">Send</button>
+            <pre id="cmd-output" aria-live="polite"></pre>
+          </form>
 
           <a href="/tutorial" class="btn">📘 View Setup Guide</a>
           
@@ -249,6 +300,26 @@ app.get('/', (req, res) => {
 
           setInterval(update, 5000);
           update();
+
+          const cmdOutput = document.getElementById('cmd-output');
+          document.getElementById('cmd-form').addEventListener('submit', async (event) => {
+            event.preventDefault();
+            cmdOutput.innerText = 'Sending...';
+            try {
+              const r = await fetch('/command', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  password: document.getElementById('cmd-password').value,
+                  command: document.getElementById('cmd-text').value
+                })
+              });
+              const data = await r.json();
+              cmdOutput.innerText = data.error || (data.replies.length ? data.replies.join('\\n') : 'Sent. No reply yet; the bot answers in game chat.');
+            } catch (e) {
+              cmdOutput.innerText = 'Could not reach the bot.';
+            }
+          });
         </script>
       </body>
     </html>
@@ -317,6 +388,27 @@ app.get('/health', (req, res) => {
 });
 
 app.get('/ping', (req, res) => res.send('pong'));
+
+// Web command box: runs owner commands (e.g. !follow) from the status page.
+// Disabled unless the COMMAND_PASSWORD environment variable is set (on Render: Environment tab).
+const checkCommandPassword = process.env.COMMAND_PASSWORD ? makePasswordCheck(process.env.COMMAND_PASSWORD) : null;
+app.post('/command', express.json({ limit: '1kb' }), async (req, res) => {
+  if (!checkCommandPassword) {
+    return res.status(503).json({ error: 'Commands from this page are off. Set COMMAND_PASSWORD in Render to turn them on.' });
+  }
+  const result = checkCommandPassword(req.body && req.body.password);
+  if (result === 'locked') return res.status(429).json({ error: 'Too many wrong passwords. Try again in 15 minutes.' });
+  if (result !== 'ok') return res.status(401).json({ error: 'Wrong password.' });
+
+  const text = String((req.body && req.body.command) || '').trim();
+  if (!commandsApi || !botState.connected) return res.status(503).json({ error: 'The bot is not connected to the server.' });
+  const sentAt = Date.now();
+  if (!commandsApi.run(text.startsWith('!') ? text : '!' + text)) {
+    return res.status(400).json({ error: `Unknown command: ${text}` });
+  }
+  await new Promise(resolve => setTimeout(resolve, 1500)); // give quick commands time to answer
+  res.json({ replies: commandsApi ? commandsApi.repliesSince(sentAt) : [] });
+});
 
 // FIX: handle port conflict gracefully - try next port if taken
 const server = app.listen(PORT, '0.0.0.0', () => {
