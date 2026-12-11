@@ -216,6 +216,9 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       await bot.pathfinder.goto(new goals.GoalFollow(player, 2));
       await commands.drop(bot.players[owner]?.entity ?? player, args);
     },
+    health() {
+      say(`Health ${Math.round(bot.health)}/20, food ${bot.food}/20.`);
+    },
     where() {
       say(`I'm at ${location()}.`);
     },
@@ -319,7 +322,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       // Servers only send a player's position within ~48 blocks, so say where to find the bot.
       return say(`I can't see you. I'm at ${location()}; come within about 40 blocks.`);
     }
-    if (!['inv', 'stop', 'drop', 'help', 'where'].includes(cmd.name)) { // these don't move the bot
+    if (!['inv', 'stop', 'drop', 'help', 'where', 'health'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
     }
