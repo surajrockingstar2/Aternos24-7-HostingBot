@@ -57,3 +57,13 @@ test('splits help text into chat-sized messages', () => {
   assert.ok(lines.every(line => line.length <= 50));
   assert.strictEqual(lines.join(' '), words.join(' '));
 });
+
+test('flags movement packets the server would kick for', () => {
+  const { invalidMovement } = require('./commands');
+  assert.strictEqual(invalidMovement({ x: 10.5, y: 64, z: -3, yaw: 90, pitch: 0, onGround: true }), null);
+  assert.strictEqual(invalidMovement({ yaw: 45, pitch: -10, onGround: true }), null); // look packet
+  assert.strictEqual(invalidMovement({ onGround: true }), null); // ground-only packet
+  assert.strictEqual(invalidMovement({ x: NaN, y: 64, z: 0 }), 'x=NaN');
+  assert.strictEqual(invalidMovement({ yaw: Infinity, pitch: 0 }), 'yaw=Infinity');
+  assert.strictEqual(invalidMovement({ x: 4e7, y: 64, z: 0 }), 'outside the world');
+});

@@ -4,7 +4,7 @@ const mineflayer = require('mineflayer');
 const { Movements, pathfinder, goals } = require('mineflayer-pathfinder');
 const { GoalBlock } = goals;
 const config = require('./settings.json');
-const { commandModule, makePasswordCheck } = require('./commands');
+const { commandModule, makePasswordCheck, invalidMovement } = require('./commands');
 const express = require('express');
 const http = require('http');
 const https = require('https');
@@ -525,6 +525,7 @@ function createBot() {
     });
 
     bot.loadPlugin(pathfinder);
+    guardMovementPackets(bot);
 
     // FIX: connection timeout - end the old bot before reconnecting to avoid ghost bots
     clearBotTimeouts();
@@ -635,6 +636,26 @@ function createBot() {
     console.log(`[Bot] Failed to create bot: ${err.message}`);
     scheduleReconnect();
   }
+}
+
+// Servers kick with "invalid_player_movement" when a movement packet holds a value
+// that isn't a finite number or is outside the world (30 million blocks). Drop such a
+// packet instead of sending it, and log the first one per connection to find the cause.
+const MOVEMENT_PACKETS = new Set(['position', 'position_look', 'look']);
+function guardMovementPackets(bot) {
+  const write = bot._client.write.bind(bot._client);
+  let logged = false;
+  bot._client.write = (name, packet) => {
+    const problem = MOVEMENT_PACKETS.has(name) && packet && invalidMovement(packet);
+    if (problem) {
+      if (!logged) {
+        logged = true;
+        console.log(`[Movement] Dropped ${name} packet (${problem}): ${JSON.stringify(packet)}`);
+      }
+      return;
+    }
+    return write(name, packet);
+  };
 }
 
 function scheduleReconnect() {
