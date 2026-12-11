@@ -60,6 +60,16 @@ function chunkWords(words, max = 240) {
   return lines;
 }
 
+// Why a movement packet would get the bot kicked ("invalid_player_movement"), or null if it's fine:
+// a value that isn't a finite number, or a position outside the world.
+function invalidMovement(packet) {
+  for (const key of ['x', 'y', 'z', 'yaw', 'pitch']) {
+    if (key in packet && !Number.isFinite(packet[key])) return `${key}=${packet[key]}`;
+  }
+  if (Math.abs(packet.x) >= 3e7 || Math.abs(packet.z) >= 3e7 || Math.abs(packet.y) >= 2e7) return 'outside the world';
+  return null;
+}
+
 // Minecraft time of day in ticks (0 = 06:00, 24000 per day) as a clock, e.g. 18000 -> "00:00".
 function clockTime(ticks) {
   const minutes = Math.floor(((ticks / 1000 + 6) % 24) * 60);
@@ -523,4 +533,4 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   };
 }
 
-module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords };
+module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement };
