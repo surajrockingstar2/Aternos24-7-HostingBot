@@ -196,21 +196,25 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       say(`Guarding ${guardPos.floored()}.`);
     },
     async drop(player, [name, countArg]) {
-      if (!name) return say('Usage: !drop <item> [count], or !drop all');
+      const problem = dropProblem(name, 'drop');
+      if (problem) return say(problem);
       if (player) await bot.lookAt(player.position.offset(0, 1.6, 0)); // throw it towards the owner
       if (name === 'all') {
-        const items = bot.inventory.items();
-        if (!items.length) return say('Inventory empty.');
-        for (const item of items) await bot.tossStack(item);
+        for (const item of bot.inventory.items()) await bot.tossStack(item);
         return say('Dropped everything.');
       }
       const item = bot.registry.itemsByName[name];
-      if (!item) return say(`Unknown item: ${name}`);
       const have = bot.inventory.count(item.id, null);
-      if (!have) return say(`I don't have any ${name}.`);
       const count = Math.min(Number(countArg) || have, have);
       await bot.toss(item.id, null, count);
       say(`Dropped ${count} ${name}.`);
+    },
+    async give(player, args) {
+      const problem = dropProblem(args[0], 'give'); // checked first, so it doesn't walk over for nothing
+      if (problem) return say(problem);
+      stopFighting();
+      await bot.pathfinder.goto(new goals.GoalFollow(player, 2));
+      await commands.drop(bot.players[owner]?.entity ?? player, args);
     },
     inv() {
       const items = bot.inventory.items().map(i => `${i.count} ${i.name}`);
@@ -278,6 +282,15 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     }, 1000);
   });
 
+  // Why !drop or !give can't hand over `name`, or null if it can.
+  function dropProblem(name, command) {
+    if (!name) return `Usage: !${command} <item> [count], or !${command} all`;
+    if (name === 'all') return bot.inventory.items().length ? null : 'Inventory empty.';
+    const item = bot.registry.itemsByName[name];
+    if (!item) return `Unknown item: ${name}`;
+    return bot.inventory.count(item.id, null) ? null : `I don't have any ${name}.`;
+  }
+
   // Runs "!cmd args" for the owner. Returns false for an unknown command; the command itself
   // runs in the background (it can take minutes, e.g. !collect).
   function run(message) {
@@ -288,7 +301,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   }
   async function execute(cmd) {
     const player = bot.players[owner]?.entity;
-    if (!player && ['come', 'follow'].includes(cmd.name)) return say("I can't see you.");
+    if (!player && ['come', 'follow', 'give'].includes(cmd.name)) return say("I can't see you.");
     if (!['inv', 'stop', 'drop'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
