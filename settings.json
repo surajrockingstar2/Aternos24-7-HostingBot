@@ -88,5 +88,9 @@
   },
   "chat": {
     "respond": true
+  },
+  "commands": {
+    "enabled": true,
+    "owner": ""
   }
 }
