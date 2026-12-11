@@ -5,6 +5,7 @@
 
 const { Movements, goals } = require('mineflayer-pathfinder');
 const collectBlock = require('mineflayer-collectblock').plugin;
+const crypto = require('crypto');
 
 // Parses "!cmd args" chat messages; returns null for anything else.
 function parseCommand(message) {
@@ -23,6 +24,30 @@ function bestWeapon(items) {
   return items
     .filter(i => WEAPON_RANK.includes(i.name))
     .sort((a, b) => WEAPON_RANK.indexOf(a.name) - WEAPON_RANK.indexOf(b.name))[0];
+}
+
+// Password check for the web command box. After MAX_FAILURES wrong passwords in a row,
+// every attempt is refused for LOCKOUT_MS, so the public status page can't be brute-forced.
+const MAX_FAILURES = 5;
+const LOCKOUT_MS = 15 * 60 * 1000;
+function makePasswordCheck(password, now = Date.now) {
+  const hash = text => crypto.createHash('sha256').update(String(text)).digest();
+  const expected = hash(password);
+  let failures = 0;
+  let lockedUntil = 0;
+  // Returns 'ok', 'wrong' or 'locked'.
+  return attempt => {
+    if (now() < lockedUntil) return 'locked';
+    if (crypto.timingSafeEqual(hash(attempt), expected)) {
+      failures = 0;
+      return 'ok';
+    }
+    if (++failures >= MAX_FAILURES) {
+      failures = 0;
+      lockedUntil = now() + LOCKOUT_MS;
+    }
+    return 'wrong';
+  };
 }
 
 const BAD_FOOD = new Set(['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'chorus_fruit', 'suspicious_stew']);
@@ -44,6 +69,14 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   let fleeLoop = null;
   let guardPos = null;
   let guardTarget = null;
+
+  // Everything the bot answers goes through say(), so the web command box can show the replies too.
+  const replies = [];
+  function say(message) {
+    bot.chat(message);
+    replies.push({ time: Date.now(), message });
+    if (replies.length > 20) replies.shift();
+  }
 
   // ---------- AUTO-EAT: eat the most filling safe food when hunger drops ----------
   const findFood = () => bot.inventory.items()
@@ -108,17 +141,17 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     async collect(_player, [name, countArg]) {
       stopFighting();
       const type = name && bot.registry.blocksByName[name];
-      if (!type) return bot.chat(`Unknown block: ${name}`);
+      if (!type) return say(`Unknown block: ${name}`);
       const count = Math.min(Number(countArg) || 1, 64);
       const blocks = bot.findBlocks({ matching: type.id, maxDistance: 64, count })
         .map(pos => bot.blockAt(pos));
-      if (!blocks.length) return bot.chat(`No ${name} nearby.`);
+      if (!blocks.length) return say(`No ${name} nearby.`);
       await bot.collectBlock.collect(blocks);
-      bot.chat(`Collected ${blocks.length} ${name}.`);
+      say(`Collected ${blocks.length} ${name}.`);
     },
     attack() {
       const mob = nearestHostile(16);
-      if (!mob) return bot.chat('No hostile mobs nearby.');
+      if (!mob) return say('No hostile mobs nearby.');
       stopFighting(); // ends guarding; a second !attack replaces the first
       bot.pathfinder.setGoal(new goals.GoalFollow(mob, 2), true);
       attackLoop = addInterval(() => {
@@ -129,28 +162,28 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     },
     async craft(_player, [name, countArg]) {
       const item = name && bot.registry.itemsByName[name];
-      if (!item) return bot.chat(`Unknown item: ${name}`);
+      if (!item) return say(`Unknown item: ${name}`);
       const count = Math.min(Number(countArg) || 1, 64);
       const table = bot.findBlock({ matching: bot.registry.blocksByName.crafting_table.id, maxDistance: 32 });
       const recipe = bot.recipesFor(item.id, null, count, table)[0];
-      if (!recipe) return bot.chat(`Can't craft ${count} ${name}: missing materials${table ? '' : ' or no crafting table nearby'}.`);
+      if (!recipe) return say(`Can't craft ${count} ${name}: missing materials${table ? '' : ' or no crafting table nearby'}.`);
       stopFighting(); // only once crafting will happen, so a typo doesn't drop the guard
       if (recipe.requiresTable) {
         await bot.pathfinder.goto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2));
       }
       await bot.craft(recipe, Math.ceil(count / recipe.result.count), recipe.requiresTable ? table : null);
-      bot.chat(`Crafted ${name}.`);
+      say(`Crafted ${name}.`);
     },
     guard(player) {
       stopFighting(); // ends a running !attack
       guardPos = (player ?? bot.entity).position.clone();
       guardTarget = null;
       goToGuardPos();
-      bot.chat(`Guarding ${guardPos.floored()}.`);
+      say(`Guarding ${guardPos.floored()}.`);
     },
     inv() {
       const items = bot.inventory.items().map(i => `${i.count} ${i.name}`);
-      bot.chat(items.length ? items.join(', ') : 'Inventory empty.');
+      say(items.length ? items.join(', ') : 'Inventory empty.');
     }
   };
 
@@ -176,7 +209,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     const guardSpot = guardPos; // resume guarding here once safe and healed
     commands.stop(); // drop whatever it was doing, including guarding
     bot.pathfinder.setMovements(moves);
-    bot.chat('Low health, running away!');
+    say('Low health, running away!');
     let threat = mob;
     let safeSince = null;
     bot.pathfinder.setGoal(new goals.GoalInvert(new goals.GoalFollow(mob, SAFE_DISTANCE)), true);
@@ -191,36 +224,40 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
         threat = null;
         safeSince = Date.now(); // restarts each time it has to run again
         bot.pathfinder.setGoal(null);
-        bot.chat(`Safe now (health ${Math.round(bot.health)}/20).${guardSpot ? ' Healing before going back.' : ''}`);
+        say(`Safe now (health ${Math.round(bot.health)}/20).${guardSpot ? ' Healing before going back.' : ''}`);
       }
       if (!guardSpot) return endFlee();
       // Health only regenerates while the hunger bar is at 18+ (9 drumsticks), so eat to full first.
       if (bot.health < HEAL_TO) {
         if (Date.now() - safeSince > HEAL_TIMEOUT_MS) {
-          bot.chat(`Not healing (health ${Math.round(bot.health)}/20), going back anyway.`);
+          say(`Not healing (health ${Math.round(bot.health)}/20), going back anyway.`);
         } else if (bot.food < 20 && findFood()) {
           return eat();
         } else if (bot.food >= 18) {
           return;
         } else {
-          bot.chat('Out of food, going back without healing.');
+          say('Out of food, going back without healing.');
         }
       }
       endFlee();
-      bot.chat('Back to guarding.');
+      say('Back to guarding.');
       commandMode = true;
       guardPos = guardSpot;
       goToGuardPos();
     }, 1000);
   });
 
-  // ---------- CHAT: only the owner can command the bot ----------
-  bot.on('chat', async (username, message) => {
-    if (username !== owner) return;
+  // Runs "!cmd args" for the owner. Returns false for an unknown command; the command itself
+  // runs in the background (it can take minutes, e.g. !collect).
+  function run(message) {
     const cmd = parseCommand(message);
-    if (!cmd || !commands[cmd.name]) return;
-    const player = bot.players[username]?.entity;
-    if (!player && ['come', 'follow'].includes(cmd.name)) return bot.chat("I can't see you.");
+    if (!cmd || !commands[cmd.name]) return false;
+    execute(cmd);
+    return true;
+  }
+  async function execute(cmd) {
+    const player = bot.players[owner]?.entity;
+    if (!player && ['come', 'follow'].includes(cmd.name)) return say("I can't see you.");
     if (cmd.name !== 'inv' && cmd.name !== 'stop') {
       commandMode = true;
       bot.pathfinder.setMovements(moves);
@@ -228,12 +265,21 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     try {
       await commands[cmd.name](player, cmd.args);
     } catch (err) {
-      bot.chat(`Failed: ${err.message}`);
+      say(`Failed: ${err.message}`);
     }
+  }
+
+  // ---------- CHAT: only the owner can command the bot ----------
+  bot.on('chat', (username, message) => {
+    if (username === owner) run(message);
   });
 
   console.log(`[Commands] Listening for chat commands from ${owner}`);
-  return { isBusy: () => commandMode || !!fleeLoop };
+  return {
+    isBusy: () => commandMode || !!fleeLoop,
+    run,
+    repliesSince: time => replies.filter(r => r.time >= time).map(r => r.message)
+  };
 }
 
-module.exports = { commandModule, parseCommand, bestWeapon };
+module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck };
