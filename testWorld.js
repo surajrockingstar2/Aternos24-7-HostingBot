@@ -50,10 +50,13 @@ async function startWorld(t) {
   // Teleports the owner to the bot's position plus (dx, dz) and waits until both the owner
   // and the bot see it there, so a following command targets the new spot.
   async function teleportOwner(dx, dz) {
+    // Players spawn slightly in the air; aim from where the bot stands, not mid-fall.
+    if (!await until(() => bot.entity.onGround, 10000)) throw new Error('bot never landed');
     const target = bot.entity.position.floored().offset(dx, 0, dz);
     owner.chat(`/tp ${target.x} ${target.y} ${target.z}`);
-    const arrived = () => owner.entity.position.distanceTo(target) < 2 &&
-      bot.players.Owner?.entity && bot.players.Owner.entity.position.distanceTo(target) < 2;
+    const flat = pos => Math.hypot(pos.x - target.x - 0.5, pos.z - target.z - 0.5); // ignore height
+    const arrived = () => flat(owner.entity.position) < 2 &&
+      bot.players.Owner?.entity && flat(bot.players.Owner.entity.position) < 2;
     if (!await until(arrived, 10000)) throw new Error(`owner did not arrive at ${target}`);
   }
 
