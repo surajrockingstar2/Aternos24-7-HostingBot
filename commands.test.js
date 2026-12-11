@@ -29,3 +29,12 @@ test('password check accepts the right password and locks out after 5 wrong ones
   clock += 15 * 60 * 1000;
   assert.strictEqual(check('secret'), 'ok');
 });
+
+test('converts Minecraft ticks to a clock time', () => {
+  const { clockTime } = require('./commands');
+  assert.strictEqual(clockTime(0), '06:00');
+  assert.strictEqual(clockTime(6000), '12:00');
+  assert.strictEqual(clockTime(12500), '18:30');
+  assert.strictEqual(clockTime(18000), '00:00');
+  assert.strictEqual(clockTime(23999), '05:59');
+});
