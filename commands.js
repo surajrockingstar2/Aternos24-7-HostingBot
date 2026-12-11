@@ -99,6 +99,17 @@ function seedMapUrl(seed, x, z, dimension = 'overworld') {
   return `https://www.chunkbase.com/apps/seed-map#seed=${seed}&dimension=${dim}&x=${Math.floor(x)}&z=${Math.floor(z)}&zoom=0`;
 }
 
+// Where `!walk <direction> [blocks]` ends up from (x, z), or null for bad input.
+// North is -z and east is +x in Minecraft. Distance defaults to 10, capped at 200.
+const DIRECTIONS = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0], n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+function walkTarget(x, z, direction, blocksArg) {
+  const step = DIRECTIONS[String(direction).toLowerCase()];
+  const blocks = blocksArg === undefined ? 10 : Number(blocksArg);
+  if (!step || !Number.isInteger(blocks) || blocks < 1) return null;
+  const n = Math.min(blocks, 200);
+  return { x: Math.floor(x) + step[0] * n, z: Math.floor(z) + step[1] * n, blocks: n };
+}
+
 // Minecraft time of day in ticks (0 = 06:00, 24000 per day) as a clock, e.g. 18000 -> "00:00".
 function clockTime(ticks) {
   const minutes = Math.floor(((ticks / 1000 + 6) % 24) * 60);
@@ -346,6 +357,14 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       await bot.pathfinder.goto(goal);
       say(`Arrived at ${location()}.`);
     },
+    async walk(_player, [direction, blocks]) {
+      const target = walkTarget(bot.entity.position.x, bot.entity.position.z, direction, blocks);
+      if (!target) return say('Usage: !walk <north|south|east|west> [blocks], e.g. !walk north 20');
+      stopFighting();
+      say(`Walking ${target.blocks} blocks ${direction.toLowerCase().replace(/^n$/, 'north').replace(/^s$/, 'south').replace(/^e$/, 'east').replace(/^w$/, 'west')}.`);
+      await bot.pathfinder.goto(new goals.GoalXZ(target.x, target.z));
+      say(`Arrived at ${location()}.`);
+    },
     async equip(_player, [name]) {
       const item = name && bot.inventory.items().find(i => i.name === name);
       if (!name) return say('Usage: !equip <item>, e.g. !equip diamond_pickaxe');
@@ -562,4 +581,4 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   };
 }
 
-module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement, terrainCode, TERRAIN, seedMapUrl };
+module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement, terrainCode, TERRAIN, seedMapUrl, walkTarget };
