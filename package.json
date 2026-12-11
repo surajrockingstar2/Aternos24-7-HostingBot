@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node --check index.js && node --test --test-force-exit"
+    "test": "node --check index.js && node --test --test-force-exit --test-concurrency=1"
   },
   "author": "Lamgerr",
   "license": "MIT",
