@@ -1,0 +1,239 @@
+'use strict';
+
+// Owner chat commands (!come, !follow, !collect, !craft, !attack, !guard, ...), auto-eat
+// and fleeing at low health. Loaded by index.js on every (re)connect.
+
+const { Movements, goals } = require('mineflayer-pathfinder');
+const collectBlock = require('mineflayer-collectblock').plugin;
+
+// Parses "!cmd args" chat messages; returns null for anything else.
+function parseCommand(message) {
+  const m = message.trim().match(/^!(\w+)(?:\s+(.*))?$/);
+  if (!m) return null;
+  const args = m[2] ? m[2].trim().split(/\s+/) : [];
+  return { name: m[1].toLowerCase(), args };
+}
+
+// Best first: swords beat axes on damage per second since 1.9 (axes hit harder but swing slower).
+const MATERIALS = ['netherite', 'diamond', 'iron', 'stone', 'golden', 'wooden'];
+const WEAPON_RANK = [...MATERIALS.map(m => `${m}_sword`), ...MATERIALS.map(m => `${m}_axe`)];
+
+// Returns the best weapon among inventory items, or undefined if there is none.
+function bestWeapon(items) {
+  return items
+    .filter(i => WEAPON_RANK.includes(i.name))
+    .sort((a, b) => WEAPON_RANK.indexOf(a.name) - WEAPON_RANK.indexOf(b.name))[0];
+}
+
+const BAD_FOOD = new Set(['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'chorus_fruit', 'suspicious_stew']);
+const GUARD_RADIUS = 16;
+const FLEE_HEALTH = 6; // 3 hearts
+const SAFE_DISTANCE = 24;
+const HEAL_TO = 16; // 8 hearts before going back to guarding
+const HEAL_TIMEOUT_MS = 90000; // normal regen from 3 to 8 hearts takes about 40s
+
+// addInterval: index.js's helper, so every loop here is cleared when the bot reconnects.
+// Returns isBusy(): true while the owner has the bot doing something, so AFK movement pauses.
+function commandModule(bot, { owner, autoEat, addInterval }) {
+  if (!bot.collectBlock) bot.loadPlugin(collectBlock);
+  const moves = new Movements(bot); // unlike the AFK movements, these may dig (needed by !collect)
+
+  let commandMode = false; // set by any command except !inv, cleared by !stop
+  let eating = false;
+  let attackLoop = null;
+  let fleeLoop = null;
+  let guardPos = null;
+  let guardTarget = null;
+
+  // ---------- AUTO-EAT: eat the most filling safe food when hunger drops ----------
+  const findFood = () => bot.inventory.items()
+    .filter(i => bot.registry.foodsByName[i.name] && !BAD_FOOD.has(i.name))
+    .sort((a, b) => bot.registry.foodsByName[b.name].foodPoints - bot.registry.foodsByName[a.name].foodPoints)[0];
+  async function eat() {
+    const food = findFood();
+    if (eating || !food) return;
+    eating = true;
+    try {
+      await bot.equip(food, 'hand');
+      await bot.consume();
+    } catch (err) {
+      console.log('[AutoEat] Error:', err.message);
+    } finally {
+      eating = false;
+    }
+  }
+  if (autoEat) {
+    bot.on('health', () => {
+      if (bot.food < 14 && bot.game.gameMode !== 'creative') eat();
+    });
+  }
+
+  // Called every fight tick because auto-eat swaps food into the hand mid-fight.
+  function equipBestWeapon() {
+    const weapon = bestWeapon(bot.inventory.items());
+    if (weapon && !eating && bot.heldItem?.name !== weapon.name) bot.equip(weapon, 'hand').catch(() => {});
+  }
+
+  function endFlee() {
+    clearInterval(fleeLoop);
+    fleeLoop = null;
+  }
+  // Ends !attack, !guard and fleeing; any command that moves the bot elsewhere calls this.
+  function stopFighting() {
+    clearInterval(attackLoop);
+    endFlee(); // a command given while fleeing overrides the flee
+    guardPos = null;
+    guardTarget = null;
+  }
+  const goToGuardPos = () => bot.pathfinder.setGoal(new goals.GoalNear(guardPos.x, guardPos.y, guardPos.z, 1));
+  const nearestHostile = range => bot.nearestEntity(e => e.type === 'hostile' &&
+    e.position.distanceTo(bot.entity.position) < range);
+
+  const commands = {
+    come(player) {
+      stopFighting();
+      const p = player.position;
+      bot.pathfinder.setGoal(new goals.GoalNear(p.x, p.y, p.z, 1));
+    },
+    follow(player) {
+      stopFighting();
+      bot.pathfinder.setGoal(new goals.GoalFollow(player, 2), true);
+    },
+    stop() {
+      stopFighting();
+      commandMode = false; // AFK movement takes over again
+      bot.pathfinder.setGoal(null);
+      bot.collectBlock.cancelTask();
+    },
+    async collect(_player, [name, countArg]) {
+      stopFighting();
+      const type = name && bot.registry.blocksByName[name];
+      if (!type) return bot.chat(`Unknown block: ${name}`);
+      const count = Math.min(Number(countArg) || 1, 64);
+      const blocks = bot.findBlocks({ matching: type.id, maxDistance: 64, count })
+        .map(pos => bot.blockAt(pos));
+      if (!blocks.length) return bot.chat(`No ${name} nearby.`);
+      await bot.collectBlock.collect(blocks);
+      bot.chat(`Collected ${blocks.length} ${name}.`);
+    },
+    attack() {
+      const mob = nearestHostile(16);
+      if (!mob) return bot.chat('No hostile mobs nearby.');
+      stopFighting(); // ends guarding; a second !attack replaces the first
+      bot.pathfinder.setGoal(new goals.GoalFollow(mob, 2), true);
+      attackLoop = addInterval(() => {
+        if (!mob.isValid) { clearInterval(attackLoop); bot.pathfinder.setGoal(null); return; }
+        equipBestWeapon();
+        if (bot.entity.position.distanceTo(mob.position) < 3.5) bot.attack(mob);
+      }, 600);
+    },
+    async craft(_player, [name, countArg]) {
+      const item = name && bot.registry.itemsByName[name];
+      if (!item) return bot.chat(`Unknown item: ${name}`);
+      const count = Math.min(Number(countArg) || 1, 64);
+      const table = bot.findBlock({ matching: bot.registry.blocksByName.crafting_table.id, maxDistance: 32 });
+      const recipe = bot.recipesFor(item.id, null, count, table)[0];
+      if (!recipe) return bot.chat(`Can't craft ${count} ${name}: missing materials${table ? '' : ' or no crafting table nearby'}.`);
+      stopFighting(); // only once crafting will happen, so a typo doesn't drop the guard
+      if (recipe.requiresTable) {
+        await bot.pathfinder.goto(new goals.GoalNear(table.position.x, table.position.y, table.position.z, 2));
+      }
+      await bot.craft(recipe, Math.ceil(count / recipe.result.count), recipe.requiresTable ? table : null);
+      bot.chat(`Crafted ${name}.`);
+    },
+    guard(player) {
+      stopFighting(); // ends a running !attack
+      guardPos = (player ?? bot.entity).position.clone();
+      guardTarget = null;
+      goToGuardPos();
+      bot.chat(`Guarding ${guardPos.floored()}.`);
+    },
+    inv() {
+      const items = bot.inventory.items().map(i => `${i.count} ${i.name}`);
+      bot.chat(items.length ? items.join(', ') : 'Inventory empty.');
+    }
+  };
+
+  // ---------- GUARD: kill hostile mobs within GUARD_RADIUS of guardPos, then walk back ----------
+  addInterval(() => {
+    if (!guardPos || !bot.entity) return;
+    if (!guardTarget?.isValid) {
+      const next = bot.nearestEntity(e => e.type === 'hostile' && e.position.distanceTo(guardPos) < GUARD_RADIUS);
+      if (next) bot.pathfinder.setGoal(new goals.GoalFollow(next, 2), true);
+      else if (guardTarget) goToGuardPos(); // last target just died
+      guardTarget = next;
+    }
+    if (!guardTarget) return;
+    equipBestWeapon();
+    if (bot.entity.position.distanceTo(guardTarget.position) < 3.5) bot.attack(guardTarget);
+  }, 600);
+
+  // ---------- FLEE: at low health, run until no hostile mob is within SAFE_DISTANCE ----------
+  bot.on('health', () => {
+    if (fleeLoop || bot.health > FLEE_HEALTH || bot.game.gameMode === 'creative') return;
+    const mob = nearestHostile(16);
+    if (!mob) return;
+    const guardSpot = guardPos; // resume guarding here once safe and healed
+    commands.stop(); // drop whatever it was doing, including guarding
+    bot.pathfinder.setMovements(moves);
+    bot.chat('Low health, running away!');
+    let threat = mob;
+    let safeSince = null;
+    bot.pathfinder.setGoal(new goals.GoalInvert(new goals.GoalFollow(mob, SAFE_DISTANCE)), true);
+    fleeLoop = addInterval(() => {
+      const near = nearestHostile(SAFE_DISTANCE);
+      if (near) {
+        if (near !== threat) bot.pathfinder.setGoal(new goals.GoalInvert(new goals.GoalFollow(near, SAFE_DISTANCE)), true);
+        threat = near;
+        return;
+      }
+      if (threat) {
+        threat = null;
+        safeSince = Date.now(); // restarts each time it has to run again
+        bot.pathfinder.setGoal(null);
+        bot.chat(`Safe now (health ${Math.round(bot.health)}/20).${guardSpot ? ' Healing before going back.' : ''}`);
+      }
+      if (!guardSpot) return endFlee();
+      // Health only regenerates while the hunger bar is at 18+ (9 drumsticks), so eat to full first.
+      if (bot.health < HEAL_TO) {
+        if (Date.now() - safeSince > HEAL_TIMEOUT_MS) {
+          bot.chat(`Not healing (health ${Math.round(bot.health)}/20), going back anyway.`);
+        } else if (bot.food < 20 && findFood()) {
+          return eat();
+        } else if (bot.food >= 18) {
+          return;
+        } else {
+          bot.chat('Out of food, going back without healing.');
+        }
+      }
+      endFlee();
+      bot.chat('Back to guarding.');
+      commandMode = true;
+      guardPos = guardSpot;
+      goToGuardPos();
+    }, 1000);
+  });
+
+  // ---------- CHAT: only the owner can command the bot ----------
+  bot.on('chat', async (username, message) => {
+    if (username !== owner) return;
+    const cmd = parseCommand(message);
+    if (!cmd || !commands[cmd.name]) return;
+    const player = bot.players[username]?.entity;
+    if (!player && ['come', 'follow'].includes(cmd.name)) return bot.chat("I can't see you.");
+    if (cmd.name !== 'inv' && cmd.name !== 'stop') {
+      commandMode = true;
+      bot.pathfinder.setMovements(moves);
+    }
+    try {
+      await commands[cmd.name](player, cmd.args);
+    } catch (err) {
+      bot.chat(`Failed: ${err.message}`);
+    }
+  });
+
+  console.log(`[Commands] Listening for chat commands from ${owner}`);
+  return { isBusy: () => commandMode || !!fleeLoop };
+}
+
+module.exports = { commandModule, parseCommand, bestWeapon };

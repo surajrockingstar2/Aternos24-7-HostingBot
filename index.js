@@ -4,6 +4,7 @@ const mineflayer = require('mineflayer');
 const { Movements, pathfinder, goals } = require('mineflayer-pathfinder');
 const { GoalBlock } = goals;
 const config = require('./settings.json');
+const { commandModule } = require('./commands');
 const express = require('express');
 const http = require('http');
 const https = require('https');
@@ -380,6 +381,7 @@ setInterval(() => {
 // RECONNECTION & TIMEOUT MANAGEMENT
 // ============================================================
 let bot = null;
+let commandsApi = null; // set while owner chat commands are enabled; isBusy() pauses AFK movement
 let activeIntervals = [];
 let reconnectTimeoutId = null;
 let connectionTimeoutId = null;
@@ -605,6 +607,21 @@ function scheduleReconnect() {
 function initializeModules(bot, mcData, defaultMove) {
   console.log('[Modules] Initializing all modules...');
 
+  // ---------- OWNER CHAT COMMANDS ----------
+  // Loaded first so the AFK movement below can pause while the owner has the bot busy.
+  commandsApi = null;
+  if (config.commands && config.commands.enabled) {
+    if (config.commands.owner) {
+      commandsApi = commandModule(bot, {
+        owner: config.commands.owner,
+        autoEat: config.combat && config.combat['auto-eat'],
+        addInterval
+      });
+    } else {
+      console.log('[Commands] Set commands.owner in settings.json to your Minecraft username to enable chat commands');
+    }
+  }
+
   // ---------- AUTO AUTH (REACTIVE) ----------
   if (config.utils['auto-auth'] && config.utils['auto-auth'].enabled) {
     const password = config.utils['auto-auth'].password;
@@ -710,6 +727,7 @@ function initializeModules(bot, mcData, defaultMove) {
     if (!(config.movement && config.movement['circle-walk'] && config.movement['circle-walk'].enabled)) {
       addInterval(() => {
         if (!bot || !botState.connected || typeof bot.setControlState !== 'function') return;
+        if (commandsApi && commandsApi.isBusy()) return;
         try {
           const yaw = Math.random() * Math.PI * 2;
           bot.look(yaw, 0, true);
@@ -776,6 +794,7 @@ function startCircleWalk(bot, defaultMove) {
 
   addInterval(() => {
     if (!bot || !botState.connected) return;
+    if (commandsApi && commandsApi.isBusy()) return;
     const now = Date.now();
     if (now - lastPathTime < 2000) return;
     lastPathTime = now;
@@ -831,6 +850,7 @@ function avoidMobs(bot) {
   const safeDistance = 5;
   addInterval(() => {
     if (!bot || !botState.connected || typeof bot.setControlState !== 'function') return;
+    if (commandsApi && commandsApi.isBusy()) return;
     try {
       const entities = Object.values(bot.entities).filter(e =>
         e.type === 'mob' || (e.type === 'player' && e.username !== bot.username)
@@ -901,7 +921,7 @@ function combatModule(bot, mcData) {
 
   // FIX: autoEat - check foodPoints property on the item directly (works reliably)
   bot.on('health', () => {
-    if (!config.combat['auto-eat']) return;
+    if (!config.combat['auto-eat'] || commandsApi) return; // the commands module eats instead
     try {
       if (bot.food < 14) {
         const food = bot.inventory.items().find(i => i.foodPoints && i.foodPoints > 0);
@@ -1093,9 +1113,9 @@ process.on('uncaughtException', (err) => {
     if (isReconnecting) {
       console.log('[FATAL] isReconnecting was stuck - resetting before crash recovery');
       isReconnecting = false;
-      if (reconnectTimeout) {
-        clearTimeout(reconnectTimeout);
-        reconnectTimeout = null;
+      if (reconnectTimeoutId) {
+        clearTimeout(reconnectTimeoutId);
+        reconnectTimeoutId = null;
       }
     }
 

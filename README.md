@@ -36,6 +36,27 @@ We have made setup super easy! Check out the guide below:
 
 ---
 
+## 🎮 Owner Commands
+Set your Minecraft username in `settings.json` → `"commands": { "enabled": true, "owner": "YourName" }`. Only that player can command the bot.
+
+| Command | What it does |
+|---|---|
+| `!come` | Walks to you |
+| `!follow` | Follows you |
+| `!collect <block> [count]` | Mines nearby blocks, e.g. `!collect oak_log 10` |
+| `!craft <item> [count]` | Crafts an item, e.g. `!craft stick 8` (walks to a crafting table within 32 blocks if needed) |
+| `!attack` | Fights the nearest hostile mob with its best sword or axe |
+| `!guard` | Defends the spot you stand on from hostile mobs within 16 blocks |
+| `!inv` | Lists its inventory |
+| `!stop` | Stops everything and goes back to its normal AFK movement |
+
+*   While it is doing a command, the AFK walking pauses. `!stop` turns it back on.
+*   **Auto-eat** (if `combat.auto-eat` is on): eats the most filling safe food when hungry, never rotten flesh or other harmful food.
+*   **Fleeing**: at 3 hearts or less with a hostile mob near, it runs away. If it was guarding, it eats, heals to 8 hearts (up to 90 seconds) and goes back to guarding.
+*   On cracked (offline-mode) servers anyone can join with your username and command the bot. Use a login plugin such as AuthMe if that matters.
+
+---
+
 ## ⚠️ Disclaimer
 This project is not affiliated with Aternos, Mojang, or Microsoft. Use at your own risk. Misuse may violate platform terms of service. This bot does not bypass Aternos queue limits; it only keeps the server active once it is online.
 
