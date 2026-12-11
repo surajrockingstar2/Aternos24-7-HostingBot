@@ -6,9 +6,9 @@
     "type": "offline"
   },
   "server": {
-    "ip": "surajbw1.aternos.me",
-    "port": 62354,
-    "version": "",
+    "ip": "BW26.aternos.me",
+    "port": 30223,
+    "version": "26.3",
     "try-creative": false
   },
   "position": {
