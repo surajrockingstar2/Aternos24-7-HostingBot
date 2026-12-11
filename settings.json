@@ -6,8 +6,8 @@
     "type": "offline"
   },
   "server": {
-    "ip": "BW26.aternos.me",
-    "port": 30223,
+    "ip": "bw26-nYp7.aternos.me",
+    "port": 42032,
     "version": "26.1",
     "try-creative": false
   },
