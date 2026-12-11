@@ -1,0 +1,63 @@
+// Shared setup for end-to-end command tests: a local Minecraft server (flying-squid), the bot
+// with the commands module, and a second client playing the owner. Not a test file itself.
+const mineflayer = require('mineflayer');
+const { pathfinder, Movements } = require('mineflayer-pathfinder');
+const mcServer = require('flying-squid');
+const { commandModule } = require('./commands');
+
+const VERSION = '1.16.5';
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const joined = bot => new Promise((resolve, reject) => { bot.once('spawn', resolve); bot.once('error', reject); });
+
+// Polls `check` until it returns true or `ms` passes.
+async function until(check, ms) {
+  for (const end = Date.now() + ms; Date.now() < end; await wait(250)) if (check()) return true;
+  return check();
+}
+
+// Starts the world and registers cleanup on the test `t`.
+async function startWorld(t) {
+  const port = 25600 + Math.floor(Math.random() * 300);
+  const server = mcServer.createMCServer({
+    motd: 'test', port, 'max-players': 4, 'online-mode': false, logging: false,
+    gameMode: 0, difficulty: 0, worldFolder: undefined,
+    generation: { name: 'superflat', options: { worldHeight: 80 } },
+    kickTimeout: 10000, plugins: {}, modpe: false, 'view-distance': 4,
+    'player-list-text': { header: { text: '' }, footer: { text: '' } },
+    'everybody-op': true, 'max-entities': 100, version: VERSION
+  });
+  await new Promise(resolve => server.once('listening', resolve));
+
+  const intervals = [];
+  const bot = mineflayer.createBot({ host: 'localhost', port, username: 'TestBot', auth: 'offline', version: VERSION });
+  const owner = mineflayer.createBot({ host: 'localhost', port, username: 'Owner', auth: 'offline', version: VERSION });
+  t.after(async () => {
+    intervals.forEach(clearInterval);
+    bot.end(); owner.end();
+    await server.quit().catch(() => {});
+  });
+
+  bot.loadPlugin(pathfinder);
+  await Promise.all([joined(bot), joined(owner)]);
+  bot.pathfinder.setMovements(new Movements(bot));
+  commandModule(bot, { owner: 'Owner', autoEat: false, addInterval: (fn, ms) => { const id = setInterval(fn, ms); intervals.push(id); return id; } });
+
+  const replies = [];
+  owner.on('chat', (username, message) => { if (username === 'TestBot') replies.push(message); });
+
+  const distance = () => bot.entity.position.distanceTo(owner.entity.position);
+
+  // Teleports the owner to the bot's position plus (dx, dz) and waits until both the owner
+  // and the bot see it there, so a following command targets the new spot.
+  async function teleportOwner(dx, dz) {
+    const target = bot.entity.position.floored().offset(dx, 0, dz);
+    owner.chat(`/tp ${target.x} ${target.y} ${target.z}`);
+    const arrived = () => owner.entity.position.distanceTo(target) < 2 &&
+      bot.players.Owner?.entity && bot.players.Owner.entity.position.distanceTo(target) < 2;
+    if (!await until(arrived, 10000)) throw new Error(`owner did not arrive at ${target}`);
+  }
+
+  return { bot, owner, replies, distance, teleportOwner };
+}
+
+module.exports = { startWorld, until, wait };
