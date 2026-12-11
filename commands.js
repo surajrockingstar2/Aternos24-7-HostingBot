@@ -195,6 +195,23 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       goToGuardPos();
       say(`Guarding ${guardPos.floored()}.`);
     },
+    async drop(player, [name, countArg]) {
+      if (!name) return say('Usage: !drop <item> [count], or !drop all');
+      if (player) await bot.lookAt(player.position.offset(0, 1.6, 0)); // throw it towards the owner
+      if (name === 'all') {
+        const items = bot.inventory.items();
+        if (!items.length) return say('Inventory empty.');
+        for (const item of items) await bot.tossStack(item);
+        return say('Dropped everything.');
+      }
+      const item = bot.registry.itemsByName[name];
+      if (!item) return say(`Unknown item: ${name}`);
+      const have = bot.inventory.count(item.id, null);
+      if (!have) return say(`I don't have any ${name}.`);
+      const count = Math.min(Number(countArg) || have, have);
+      await bot.toss(item.id, null, count);
+      say(`Dropped ${count} ${name}.`);
+    },
     inv() {
       const items = bot.inventory.items().map(i => `${i.count} ${i.name}`);
       say(items.length ? items.join(', ') : 'Inventory empty.');
@@ -272,7 +289,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   async function execute(cmd) {
     const player = bot.players[owner]?.entity;
     if (!player && ['come', 'follow'].includes(cmd.name)) return say("I can't see you.");
-    if (cmd.name !== 'inv' && cmd.name !== 'stop') {
+    if (!['inv', 'stop', 'drop'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
     }
