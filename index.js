@@ -25,362 +25,328 @@ let botState = {
   wasThrottled: false
 };
 
-// Health check endpoint for monitoring
-app.get('/', (req, res) => {
-  res.send(`
-    <!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <title>${config.name} Dashboard</title>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>
-          @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
-          
-          :root {
-            --bg: #0f172a;
-            --container-bg: #111827;
-            --card-bg: #1f2937;
-            --accent: #2dd4bf;
-            --text-main: #f8fafc;
-            --text-dim: #94a3b8;
-          }
+// ============================================================
+// STATUS PAGE + SETUP GUIDE
+// Dark stone palette, one moss accent, a chunk map as the one rich moment.
+// Design pass with unslop by @heydamir (CC BY 4.0).
+// ============================================================
+const escapeHtml = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-          body {
-            font-family: 'Inter', sans-serif;
-            background: var(--bg);
-            color: var(--text-main);
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            margin: 0;
-          }
+const PAGE_CSS = `
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+  :root {
+    --bg: #141415; --deep: #0f0f10; --card: #19191b; --raised: #232325;
+    --line: rgba(237, 237, 237, 0.08);
+    --text: #ededed; --text-2: #a1a1a6; --muted: #85858b;
+    --accent: #7cb860; --danger: #e5484d; --wait: #d9a441;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 400 14px/20px 'IBM Plex Sans', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--text); text-underline-offset: 3px; text-decoration-color: var(--muted); }
+  a:hover { text-decoration-color: var(--text); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .page { max-width: 1040px; margin: 0 auto; padding: 32px 24px 48px; }
+  header.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 32px; }
+  .brand { display: flex; align-items: baseline; gap: 12px; }
+  .brand b { font-size: 18px; font-weight: 500; }
+  .brand span { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+  .label { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+`;
 
-          .container {
-            background: var(--container-bg);
-            padding: 3rem 2rem;
-            border-radius: 2rem;
-            width: 420px;
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-            border: 1px solid #1f2937;
-            text-align: center;
-          }
+const STATUS_CSS = `
+  .grid { display: grid; grid-template-columns: 1fr 360px; gap: 16px; } /* map column sized so the square map matches the status card */
+  .facts { display: grid; gap: 24px; align-content: start; }
+  .status { display: flex; align-items: center; gap: 12px; font-size: 28px; line-height: 1; font-weight: 500; }
+  /* Signature: a square status light, like a single block */
+  .light { width: 12px; height: 12px; border-radius: 2px; background: var(--muted); transition: background-color 160ms var(--ease); }
+  .light.on { background: var(--accent); }
+  .light.wait { background: var(--wait); }
+  .light.off { background: var(--danger); }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 12px 24px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; text-align: right; }
+  .map-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px; }
+  .map-head .label { margin: 0; }
+  .map { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; aspect-ratio: 1; }
+  .map i { border-radius: 2px; background: #2a2a2d; transition: background-color 300ms var(--ease); }
+  .map i:nth-child(3n) { background: #2f2f32; }
+  .map i:nth-child(7n+2) { background: #262628; }
+  .map i.bot { background: var(--accent); box-shadow: inset 0 1px 0 rgba(255,255,255,0.25); }
+  .map-foot { display: flex; justify-content: space-between; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .console { margin-top: 16px; }
+  .console-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+  .console-head .label { margin: 0; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .log {
+    height: 160px; overflow-y: auto; margin: 0 0 16px; padding: 12px 16px;
+    background: var(--deep); border: 1px solid var(--line); border-radius: 8px;
+    font: 400 13px/20px var(--mono); color: var(--text-2); white-space: pre-wrap;
+  }
+  .log .in { color: var(--text); }
+  .log .err { color: var(--danger); }
+  .row { display: grid; grid-template-columns: 200px 1fr auto; gap: 8px; }
+  input {
+    height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--raised); color: var(--text); font: inherit; min-width: 0;
+    transition: border-color 160ms var(--ease);
+  }
+  input#cmd-text { font-family: var(--mono); }
+  input::placeholder { color: var(--muted); }
+  input:focus { border-color: rgba(237,237,237,0.24); outline: none; }
+  button {
+    height: 40px; padding: 0 20px; border: 0; border-radius: 8px; cursor: pointer;
+    background: var(--text); color: #141415; font: 500 14px/1 'IBM Plex Sans', sans-serif;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
+    transition: background-color 160ms var(--ease), transform 120ms var(--ease);
+  }
+  button:hover { background: #ffffff; }
+  button:active { transform: scale(0.98); }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  footer { display: flex; justify-content: space-between; margin-top: 24px; font-size: 13px; color: var(--muted); }
+  @media (max-width: 760px) {
+    .grid { grid-template-columns: 1fr; }
+    .row { grid-template-columns: 1fr; }
+    .page { padding: 24px 16px 40px; }
+  }
+`;
 
-          h1 {
-            font-size: 1.875rem;
-            font-weight: 700;
-            margin-bottom: 2.5rem;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 0.75rem;
-            color: #f1f5f9;
-          }
+function statusPage() {
+  const name = escapeHtml(config.name);
+  const server = escapeHtml(`${config.server.ip}:${config.server.port}`);
+  const owner = escapeHtml((config.commands && config.commands.owner) || 'the owner');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${name}</title>
+  <style>${PAGE_CSS}${STATUS_CSS}</style>
+</head>
+<body>
+  <main class="page">
+    <header class="top">
+      <div class="brand"><b>${name}</b><span>${server}</span></div>
+      <a href="/tutorial">Setup guide</a>
+    </header>
 
-          .card {
-            background: var(--card-bg);
-            border-radius: 1rem;
-            padding: 1.25rem 1.75rem;
-            margin-bottom: 1rem;
-            text-align: left;
-            border-left: 4px solid var(--accent);
-            position: relative;
-            overflow: hidden;
-            transition: transform 0.2s;
-          }
-          
-          .card:hover { transform: translateX(5px); }
-          form.card:hover { transform: none; } /* don't slide while typing */
-
-          .label {
-            font-size: 0.75rem;
-            font-weight: 600;
-            color: var(--text-dim);
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            margin-bottom: 0.5rem;
-          }
-
-          .value {
-            font-size: 1.25rem;
-            font-weight: 700;
-            color: var(--accent);
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            text-shadow: 0 0 15px rgba(45, 212, 191, 0.3);
-          }
-
-          .dot {
-            width: 12px;
-            height: 12px;
-            border-radius: 50%;
-            background: #4ade80;
-            box-shadow: 0 0 10px #4ade80;
-            display: inline-block;
-          }
-
-          .dot.offline {
-            background: #f87171;
-            box-shadow: 0 0 10px #f87171;
-          }
-
-          .pulse {
-            animation: pulse-animation 2s infinite;
-          }
-
-          @keyframes pulse-animation {
-            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7); }
-            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(74, 222, 128, 0); }
-            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
-          }
-          
-          .offline.pulse {
-            animation: pulse-offline 2s infinite;
-          }
-          
-          @keyframes pulse-offline {
-            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.7); }
-            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(248, 113, 113, 0); }
-            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(248, 113, 113, 0); }
-          }
-
-          .btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 0.75rem;
-            background: var(--accent);
-            color: #0f172a;
-            padding: 1rem 2rem;
-            border-radius: 1rem;
-            font-weight: 700;
-            text-decoration: none;
-            margin-top: 1.5rem;
-            transition: all 0.2s;
-            box-shadow: 0 0 20px rgba(45, 212, 191, 0.4);
-            width: 100%;
-            box-sizing: border-box;
-          }
-
-          .btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 0 30px rgba(45, 212, 191, 0.6);
-            filter: brightness(1.1);
-          }
-
-          .field {
-            display: block;
-            font-size: 0.875rem;
-            color: var(--text-dim);
-            margin-bottom: 0.75rem;
-          }
-
-          .field input {
-            display: block;
-            width: 100%;
-            box-sizing: border-box;
-            margin-top: 0.25rem;
-            padding: 0.625rem 0.75rem;
-            border-radius: 0.5rem;
-            border: 1px solid #374151;
-            background: var(--bg);
-            color: var(--text-main);
-            font: inherit;
-          }
-
-          .send {
-            padding: 0.625rem 1.25rem;
-            border: 0;
-            border-radius: 0.5rem;
-            background: var(--accent);
-            color: #0f172a;
-            font: inherit;
-            font-weight: 700;
-            cursor: pointer;
-          }
-
-          #cmd-output {
-            white-space: pre-wrap;
-            margin: 0.75rem 0 0;
-            color: var(--text-main);
-            font-size: 0.875rem;
-          }
-
-          .footer {
-            margin-top: 1.5rem;
-            font-size: 0.8125rem;
-            color: #4b5563;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="container">
-          <h1>🤖 ${config.name}</h1>
-          
-          <div class="card">
-            <div class="label">Status</div>
-            <div class="value">
-              <span id="status-dot" class="dot pulse"></span>
-              <span id="status-text">Connecting...</span>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="label">Uptime</div>
-            <div class="value" id="uptime-text">0h 0m 0s</div>
-          </div>
-
-          <div class="card">
-            <div class="label">Coordinates</div>
-            <div class="value">
-              📍 <span id="coords-text">Searching...</span>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="label">Server</div>
-            <div class="value" style="font-size: 1.1rem; color: #5eead4;">${config.server.ip}</div>
-          </div>
-
-          <form class="card" id="cmd-form">
-            <div class="label">Send a command</div>
-            <label class="field">Password
-              <input type="password" id="cmd-password" autocomplete="current-password" required>
-            </label>
-            <label class="field">Command
-              <input type="text" id="cmd-text" placeholder="!inv" autocomplete="off" required>
-            </label>
-            <button type="submit" class="send">Send</button>
-            <pre id="cmd-output" aria-live="polite"></pre>
-          </form>
-
-          <a href="/tutorial" class="btn">📘 View Setup Guide</a>
-          
-          <div class="footer">Auto-refreshing every 5s</div>
+    <div class="grid">
+      <section class="card facts" aria-labelledby="status-label">
+        <div>
+          <p class="label" id="status-label">Status</p>
+          <div class="status"><span id="light" class="light wait" aria-hidden="true"></span><span id="status-text">Connecting</span></div>
         </div>
+        <dl>
+          <dt>Uptime</dt><dd class="mono" id="uptime">0h 0m 0s</dd>
+          <dt>Position</dt><dd class="mono" id="coords">Unknown</dd>
+          <dt>Dimension</dt><dd id="dimension">Unknown</dd>
+          <dt>Health</dt><dd class="mono" id="health">Unknown</dd>
+          <dt>Reconnects</dt><dd class="mono" id="reconnects">0</dd>
+        </dl>
+      </section>
 
-        <script>
-          const statusText = document.getElementById('status-text');
-          const statusDot = document.getElementById('status-dot');
-          const uptimeText = document.getElementById('uptime-text');
-          const coordsText = document.getElementById('coords-text');
+      <section class="card" aria-labelledby="map-label">
+        <div class="map-head">
+          <p class="label" id="map-label">Current chunk</p>
+          <span class="mono hint" id="chunk">Waiting for position</span>
+        </div>
+        <div class="map" id="map" role="img" aria-label="Map of the 16 by 16 chunk the bot is standing in"></div>
+        <div class="map-foot mono"><span>North up</span><span id="local">Block in chunk unknown</span></div>
+      </section>
+    </div>
 
-          function formatUptime(s) {
-            const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-            return h + 'h ' + m + 'm ' + sec + 's';
+    <section class="card console" aria-labelledby="console-label">
+      <div class="console-head">
+        <p class="label" id="console-label">Console</p>
+        <span class="hint">Runs as ${owner}. Try !help</span>
+      </div>
+      <pre class="log" id="log" aria-live="polite">Replies to your commands show here.</pre>
+      <form class="row" id="cmd-form">
+        <label class="visually-hidden" for="cmd-password">Password</label>
+        <input type="password" id="cmd-password" placeholder="Password" autocomplete="current-password" required>
+        <label class="visually-hidden" for="cmd-text">Command</label>
+        <input type="text" id="cmd-text" placeholder="!where" autocomplete="off" required>
+        <button type="submit" id="send">Send</button>
+      </form>
+    </section>
+
+    <footer><span>Refreshes every 5 seconds</span><span class="mono" id="updated"></span></footer>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const map = $('map');
+    for (let i = 0; i < 256; i++) map.appendChild(document.createElement('i'));
+    const cells = map.children;
+    const mod16 = n => ((Math.floor(n) % 16) + 16) % 16;
+
+    function uptime(s) {
+      return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm ' + (s % 60) + 's';
+    }
+
+    function setStatus(kind, text) {
+      $('light').className = 'light ' + kind;
+      $('status-text').innerText = text;
+    }
+
+    let botCell = -1;
+    async function update() {
+      try {
+        const data = await (await fetch('/health')).json();
+        if (data.status === 'connected') setStatus('on', 'Online');
+        else setStatus('wait', 'Reconnecting');
+        $('uptime').innerText = uptime(data.uptime);
+        $('reconnects').innerText = data.reconnectAttempts;
+        $('dimension').innerText = data.dimension ? data.dimension.replace('minecraft:', '').replace(/_/g, ' ') : 'Unknown';
+        $('health').innerText = data.health == null ? 'Unknown' : Math.round(data.health) + ' / 20, food ' + data.food + ' / 20';
+        if (data.coords) {
+          const x = Math.floor(data.coords.x), y = Math.floor(data.coords.y), z = Math.floor(data.coords.z);
+          $('coords').innerText = x + ', ' + y + ', ' + z;
+          $('chunk').innerText = 'Chunk ' + Math.floor(x / 16) + ', ' + Math.floor(z / 16);
+          $('local').innerText = 'Block ' + mod16(x) + ', ' + mod16(z) + ' in chunk';
+          const cell = mod16(z) * 16 + mod16(x);
+          if (cell !== botCell) {
+            if (botCell >= 0) cells[botCell].classList.remove('bot');
+            cells[cell].classList.add('bot');
+            botCell = cell;
           }
+        }
+        $('updated').innerText = 'Updated ' + new Date().toLocaleTimeString();
+      } catch (e) {
+        setStatus('off', 'Page offline');
+      }
+    }
+    setInterval(update, 5000);
+    update();
 
-          async function update() {
-            try {
-              const r = await fetch('/health');
-              const data = await r.json();
-              
-              if (data.status === 'connected') {
-                statusText.innerText = 'Online & Running';
-                statusDot.className = 'dot pulse';
-              } else {
-                statusText.innerText = 'Reconnecting...';
-                statusDot.className = 'dot offline pulse';
-              }
+    const log = $('log');
+    let fresh = true;
+    function write(text, kind) {
+      if (fresh) { log.textContent = ''; fresh = false; }
+      const line = document.createElement('div');
+      if (kind) line.className = kind;
+      line.textContent = text;
+      log.appendChild(line);
+      log.scrollTop = log.scrollHeight;
+    }
 
-              uptimeText.innerText = formatUptime(data.uptime);
-              
-              if (data.coords) {
-                coordsText.innerText = Math.floor(data.coords.x) + ', ' + Math.floor(data.coords.y) + ', ' + Math.floor(data.coords.z);
-              } else {
-                coordsText.innerText = 'Searching Position...';
-              }
-            } catch (e) {
-              statusText.innerText = 'System Offline';
-              statusDot.className = 'dot offline';
-            }
-          }
+    $('cmd-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const command = $('cmd-text').value.trim();
+      write('> ' + command, 'in');
+      $('send').disabled = true;
+      try {
+        const r = await fetch('/command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: $('cmd-password').value, command })
+        });
+        const data = await r.json();
+        if (data.error) write(data.error, 'err');
+        else if (data.replies.length) data.replies.forEach(reply => write(reply));
+        else write('Sent. The bot will answer in game chat.');
+        if (!data.error) $('cmd-text').value = '';
+      } catch (e) {
+        write('Could not reach the bot.', 'err');
+      } finally {
+        $('send').disabled = false;
+        $('cmd-text').focus();
+      }
+    });
+  </script>
+</body>
+</html>`;
+}
 
-          setInterval(update, 5000);
-          update();
+const GUIDE_CSS = `
+  .guide { max-width: 720px; }
+  h1 { font-size: 28px; line-height: 1.15; font-weight: 500; margin: 0 0 8px; }
+  .lede { color: var(--text-2); margin: 0 0 32px; }
+  ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; counter-reset: step; }
+  ol.steps > li { counter-increment: step; }
+  h2 { display: flex; align-items: center; gap: 12px; font-size: 16px; font-weight: 500; margin: 0 0 12px; }
+  h2::before {
+    content: counter(step); display: inline-grid; place-items: center; width: 24px; height: 24px;
+    border-radius: 4px; background: var(--raised); font: 500 12px/1 var(--mono); color: var(--text-2);
+  }
+  .card ol, .card ul { margin: 0; padding-left: 20px; color: var(--text-2); display: grid; gap: 8px; }
+  .card li strong { color: var(--text); font-weight: 500; }
+  code {
+    font: 400 13px/1 var(--mono); background: var(--raised); color: var(--text);
+    border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px;
+  }
+`;
 
-          const cmdOutput = document.getElementById('cmd-output');
-          document.getElementById('cmd-form').addEventListener('submit', async (event) => {
-            event.preventDefault();
-            cmdOutput.innerText = 'Sending...';
-            try {
-              const r = await fetch('/command', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  password: document.getElementById('cmd-password').value,
-                  command: document.getElementById('cmd-text').value
-                })
-              });
-              const data = await r.json();
-              cmdOutput.innerText = data.error || (data.replies.length ? data.replies.join('\\n') : 'Sent. No reply yet; the bot answers in game chat.');
-            } catch (e) {
-              cmdOutput.innerText = 'Could not reach the bot.';
-            }
-          });
-        </script>
-      </body>
-    </html>
-  `);
-});
-app.get('/tutorial', (req, res) => {
-  res.send(`
-  < html >
-      <head>
-        <title>${config.name} - Setup Guide</title>
-        <style>
-          body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #cbd5e1; padding: 40px; max-width: 800px; margin: 0 auto; line-height: 1.6; }
-          h1, h2 { color: #2dd4bf; }
-          h1 { border-bottom: 2px solid #334155; padding-bottom: 10px; }
-          .card { background: #1e293b; padding: 25px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #334155; }
-          a { color: #38bdf8; text-decoration: none; }
-          code { background: #334155; padding: 2px 6px; border-radius: 4px; color: #e2e8f0; font-family: monospace; }
-          .btn-home { display: inline-block; margin-bottom: 20px; padding: 8px 16px; background: #334155; color: white; border-radius: 6px; text-decoration: none; }
-        </style>
-      </head>
-      <body>
-        <a href="/" class="btn-home">Back to Dashboard</a>
-        <h1>Setup Guide (Under 15 Minutes)</h1>
-        <div class="card">
-          <h2>Step 1: Configure Aternos</h2>
-          <ol>
-            <li>Go to <strong>Aternos</strong>.</li>
-            <li>Install <strong>Paper/Bukkit</strong> software.</li>
-            <li>Enable <strong>Cracked</strong> mode (Green Switch).</li>
-            <li>Install Plugins: <code>ViaVersion</code>, <code>ViaBackwards</code>, <code>ViaRewind</code>.</li>
-          </ol>
-        </div>
-        <div class="card">
-          <h2>Step 2: GitHub Setup</h2>
-          <ol>
-            <li>Download this code as ZIP and extract.</li>
-            <li>Edit <code>settings.json</code> with your IP/Port.</li>
-            <li>Upload all files to a new <strong>GitHub Repository</strong>.</li>
-          </ol>
-        </div>
-        <div class="card">
-          <h2>Step 3: Render (Free 24/7 Hosting)</h2>
-          <ol>
-            <li>Go to <a href="https://render.com" target="_blank">Render.com</a> and create a Web Service.</li>
-            <li>Connect your GitHub.</li>
-            <li>Build Command: <code>npm install</code></li>
-            <li>Start Command: <code>npm start</code></li>
-            <li><strong>Magic:</strong> The bot automatically pings itself to stay awake!</li>
-          </ol>
-        </div>
-        <p style="text-align: center; margin-top: 40px; color: #64748b;">AFK Bot Dashboard</p>
-      </body>
-    </html >
-  `);
-});
+function guidePage() {
+  const name = escapeHtml(config.name);
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${name} setup guide</title>
+  <style>${PAGE_CSS}${GUIDE_CSS}</style>
+</head>
+<body>
+  <main class="page guide">
+    <header class="top">
+      <div class="brand"><b>${name}</b><span>Setup guide</span></div>
+      <a href="/">Back to status</a>
+    </header>
+    <h1>Set up the bot</h1>
+    <p class="lede">Three steps: prepare the Aternos server, put the code on GitHub, then host it on Render.</p>
+    <ol class="steps">
+      <li class="card">
+        <h2>Configure Aternos</h2>
+        <ol>
+          <li>Open <strong>Aternos</strong></li>
+          <li>Install <strong>Paper</strong> as the server software</li>
+          <li>Turn on <strong>Cracked</strong> mode</li>
+          <li>Install the plugins <code>ViaVersion</code>, <code>ViaBackwards</code> and <code>ViaRewind</code></li>
+        </ol>
+      </li>
+      <li class="card">
+        <h2>Put the code on GitHub</h2>
+        <ol>
+          <li>Download this code as a ZIP and extract it</li>
+          <li>Set your server address and port in <code>settings.json</code></li>
+          <li>Upload all files to a new <strong>GitHub repository</strong></li>
+        </ol>
+      </li>
+      <li class="card">
+        <h2>Host it on Render</h2>
+        <ol>
+          <li>Create a Web Service on <a href="https://render.com" target="_blank" rel="noopener">render.com</a></li>
+          <li>Connect your GitHub repository</li>
+          <li>Build command <code>npm install</code>, start command <code>npm start</code></li>
+          <li>The bot pings its own page every 10 minutes so the free plan doesn't put it to sleep</li>
+        </ol>
+      </li>
+    </ol>
+  </main>
+</body>
+</html>`;
+}
+
+app.get('/', (req, res) => res.send(statusPage()));
+app.get('/tutorial', (req, res) => res.send(guidePage()));
 
 app.get('/health', (req, res) => {
   res.json({
     status: botState.connected ? 'connected' : 'disconnected',
     uptime: Math.floor((Date.now() - botState.startTime) / 1000),
     coords: (bot && bot.entity) ? bot.entity.position : null,
+    dimension: (bot && bot.game) ? bot.game.dimension : null,
+    health: (bot && botState.connected) ? bot.health : null,
+    food: (bot && botState.connected) ? bot.food : null,
     lastActivity: botState.lastActivity,
     reconnectAttempts: botState.reconnectAttempts,
     memoryUsage: process.memoryUsage().heapUsed / 1024 / 1024
