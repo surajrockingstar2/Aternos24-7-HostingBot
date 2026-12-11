@@ -26,6 +26,13 @@ function bestWeapon(items) {
     .sort((a, b) => WEAPON_RANK.indexOf(a.name) - WEAPON_RANK.indexOf(b.name))[0];
 }
 
+// Minecraft time of day in ticks (0 = 06:00, 24000 per day) as a clock, e.g. 18000 -> "00:00".
+function clockTime(ticks) {
+  const minutes = Math.floor(((ticks / 1000 + 6) % 24) * 60);
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+}
+
 // Password check for the web command box. After MAX_FAILURES wrong passwords in a row,
 // every attempt is refused for LOCKOUT_MS, so the public status page can't be brute-forced.
 const MAX_FAILURES = 5;
@@ -216,6 +223,11 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       await bot.pathfinder.goto(new goals.GoalFollow(player, 2));
       await commands.drop(bot.players[owner]?.entity ?? player, args);
     },
+    time() {
+      const ticks = bot.time.timeOfDay;
+      const night = ticks >= 12541 && ticks <= 23458; // when beds can be used
+      say(`It's ${clockTime(ticks)} on day ${bot.time.day} (${night ? 'night, you can sleep' : 'day'}).`);
+    },
     health() {
       say(`Health ${Math.round(bot.health)}/20, food ${bot.food}/20.`);
     },
@@ -322,7 +334,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       // Servers only send a player's position within ~48 blocks, so say where to find the bot.
       return say(`I can't see you. I'm at ${location()}; come within about 40 blocks.`);
     }
-    if (!['inv', 'stop', 'drop', 'help', 'where', 'health'].includes(cmd.name)) { // these don't move the bot
+    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
     }
@@ -346,4 +358,4 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   };
 }
 
-module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck };
+module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime };
