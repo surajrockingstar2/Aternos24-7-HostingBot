@@ -137,6 +137,20 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       commandMode = false; // AFK movement takes over again
       bot.pathfinder.setGoal(null);
       bot.collectBlock.cancelTask();
+      if (bot.isSleeping) bot.wake().catch(() => {});
+    },
+    async sleep() {
+      // Same rule Minecraft uses; checked first so the bot doesn't walk to a bed for nothing.
+      const night = bot.time.timeOfDay >= 12541 && bot.time.timeOfDay <= 23458;
+      if (!night && !(bot.isRaining && bot.thunderState > 0)) return say('I can only sleep at night or in a thunderstorm.');
+      if (bot.isSleeping) return say('Already sleeping.');
+      const bed = bot.findBlock({ matching: block => bot.isABed(block), maxDistance: 32 });
+      if (!bed) return say('No bed within 32 blocks.');
+      stopFighting();
+      await bot.pathfinder.goto(new goals.GoalNear(bed.position.x, bed.position.y, bed.position.z, 2));
+      await bot.sleep(bed); // throws e.g. "the bed is occupied" or when monsters are nearby
+      say('Sleeping. Good night!');
+      bot.once('wake', () => { commandMode = false; }); // back to AFK movement in the morning
     },
     async collect(_player, [name, countArg]) {
       stopFighting();
