@@ -1113,9 +1113,9 @@ process.on('uncaughtException', (err) => {
     if (isReconnecting) {
       console.log('[FATAL] isReconnecting was stuck - resetting before crash recovery');
       isReconnecting = false;
-      if (reconnectTimeout) {
-        clearTimeout(reconnectTimeout);
-        reconnectTimeout = null;
+      if (reconnectTimeoutId) {
+        clearTimeout(reconnectTimeoutId);
+        reconnectTimeoutId = null;
       }
     }
 
