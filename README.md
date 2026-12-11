@@ -47,6 +47,7 @@ Set your Minecraft username in `settings.json` → `"commands": { "enabled": tru
 | `!craft <item> [count]` | Crafts an item, e.g. `!craft stick 8` (walks to a crafting table within 32 blocks if needed) |
 | `!attack` | Fights the nearest hostile mob with its best sword or axe |
 | `!guard` | Defends the spot you stand on from hostile mobs within 16 blocks |
+| `!sleep` | Walks to a bed within 32 blocks and sleeps (only at night or in a thunderstorm; `!stop` wakes it) |
 | `!inv` | Lists its inventory |
 | `!stop` | Stops everything and goes back to its normal AFK movement |
 
