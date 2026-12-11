@@ -228,6 +228,10 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       const night = ticks >= 12541 && ticks <= 23458; // when beds can be used
       say(`It's ${clockTime(ticks)} on day ${bot.time.day} (${night ? 'night, you can sleep' : 'day'}).`);
     },
+    weather() {
+      if (bot.isRaining && bot.thunderState > 0) return say('Thunderstorm. You can sleep now.');
+      say(bot.isRaining ? "It's raining (snowing in cold biomes)." : 'Clear skies.');
+    },
     health() {
       say(`Health ${Math.round(bot.health)}/20, food ${bot.food}/20.`);
     },
@@ -334,7 +338,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       // Servers only send a player's position within ~48 blocks, so say where to find the bot.
       return say(`I can't see you. I'm at ${location()}; come within about 40 blocks.`);
     }
-    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time'].includes(cmd.name)) { // these don't move the bot
+    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time', 'weather'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
     }
