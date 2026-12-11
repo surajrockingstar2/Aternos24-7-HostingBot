@@ -216,6 +216,10 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       await bot.pathfinder.goto(new goals.GoalFollow(player, 2));
       await commands.drop(bot.players[owner]?.entity ?? player, args);
     },
+    help() {
+      // Built from the command list, so new commands show up here automatically.
+      say(`Commands: ${Object.keys(commands).map(name => '!' + name).join(' ')}. Example: !give oak_log 16`);
+    },
     inv() {
       const items = bot.inventory.items().map(i => `${i.count} ${i.name}`);
       say(items.length ? items.join(', ') : 'Inventory empty.');
@@ -306,7 +310,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       const { x, y, z } = bot.entity.position.floored();
       return say(`I can't see you. I'm at ${x}, ${y}, ${z}; come within about 40 blocks.`);
     }
-    if (!['inv', 'stop', 'drop'].includes(cmd.name)) { // these don't move the bot
+    if (!['inv', 'stop', 'drop', 'help'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
     }
