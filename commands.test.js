@@ -97,3 +97,15 @@ test('builds a Chunkbase seed-map link without losing seed digits', () => {
   assert.strictEqual(seedMapUrl('', 0, 0), null);
   assert.strictEqual(seedMapUrl('not a seed', 0, 0), null);
 });
+
+test('works out where !walk goes', () => {
+  const { walkTarget } = require('./commands');
+  assert.deepStrictEqual(walkTarget(10.7, -5.2, 'north', '20'), { x: 10, z: -26, blocks: 20 });
+  assert.deepStrictEqual(walkTarget(0, 0, 'East'), { x: 10, z: 0, blocks: 10 }); // default distance
+  assert.deepStrictEqual(walkTarget(0, 0, 'w', '5'), { x: -5, z: 0, blocks: 5 });
+  assert.deepStrictEqual(walkTarget(0, 0, 'south', '999'), { x: 0, z: 200, blocks: 200 }); // capped
+  assert.strictEqual(walkTarget(0, 0, 'up', '5'), null);
+  assert.strictEqual(walkTarget(0, 0, undefined), null);
+  assert.strictEqual(walkTarget(0, 0, 'north', '-3'), null);
+  assert.strictEqual(walkTarget(0, 0, 'north', 'far'), null);
+});
