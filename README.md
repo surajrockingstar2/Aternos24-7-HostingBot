@@ -72,7 +72,7 @@ Set your Minecraft username in `settings.json` → `"commands": { "enabled": tru
 *   While it is doing a command, the AFK walking pauses. `!stop` turns it back on.
 *   **Auto-eat** (if `combat.auto-eat` is on): eats the most filling safe food when hungry, never rotten flesh or other harmful food.
 *   **Fleeing**: at 3 hearts or less with a hostile mob near, it runs away. If it was guarding, it eats, heals to 8 hearts (up to 90 seconds) and goes back to guarding.
-*   On cracked (offline-mode) servers anyone can join with your username and command the bot. Use a login plugin such as AuthMe if that matters.
+*   On cracked (offline-mode) servers anyone can join with your username and command the bot. Install a login plugin such as **AuthMe Reloaded** on the server, register yourself in game, and set an `AUTH_PASSWORD` environment variable on Render: the bot then registers and logs itself in automatically. Never put that password in `settings.json`: this repo is public.
 
 ---
 
