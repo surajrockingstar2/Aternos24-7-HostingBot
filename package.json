@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node --check index.js && node --test"
+    "test": "node --check index.js && node --test --test-force-exit"
   },
   "author": "Lamgerr",
   "license": "MIT",
@@ -15,5 +15,8 @@
     "mineflayer": "latest",
     "mineflayer-collectblock": "^1.6.0",
     "mineflayer-pathfinder": "latest"
+  },
+  "devDependencies": {
+    "flying-squid": "^1.12.0"
   }
 }
