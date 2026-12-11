@@ -70,6 +70,35 @@ function invalidMovement(packet) {
   return null;
 }
 
+// Terrain type of a block seen from above, as a one-letter code for the status-page map,
+// or null for blocks you see through (air, plants, torches), so the scan keeps going down.
+const TERRAIN = {
+  g: 'Grass', d: 'Dirt', s: 'Stone', a: 'Sand', w: 'Water', l: 'Lava',
+  o: 'Wood', f: 'Leaves', n: 'Snow and ice', b: 'Built', u: 'Not loaded'
+};
+function terrainCode(block) {
+  const name = block.name;
+  if (name === 'water' || name === 'bubble_column' || /kelp|seagrass/.test(name)) return 'w';
+  if (name === 'lava') return 'l';
+  if (/snow|ice$|^ice/.test(name)) return 'n'; // snow layers are thin but still read as snow
+  if (block.boundingBox === 'empty') return null;
+  if (/leaves$/.test(name)) return 'f';
+  if (/(_log|_wood|_stem|_hyphae)$/.test(name)) return 'o';
+  if (/^(grass_block|moss_block|mycelium)$/.test(name)) return 'g';
+  if (/^(dirt|coarse_dirt|rooted_dirt|podzol|mud|farmland|dirt_path|clay)$/.test(name)) return 'd';
+  if (/sand|^gravel$/.test(name)) return 'a';
+  if (/^(stone|cobblestone|andesite|diorite|granite|deepslate|cobbled_deepslate|tuff|calcite|bedrock|netherrack|end_stone|basalt|blackstone)$/.test(name) || /_ore$/.test(name)) return 's';
+  return 'b';
+}
+
+// Chunkbase seed-map link for the world seed, centred on (x, z) in the given dimension.
+// The seed stays a string: seeds go past 2^53, where JavaScript numbers lose digits.
+function seedMapUrl(seed, x, z, dimension = 'overworld') {
+  if (!/^-?\d+$/.test(String(seed))) return null;
+  const dim = String(dimension).replace('minecraft:', '').replace('the_', '');
+  return `https://www.chunkbase.com/apps/seed-map#seed=${seed}&dimension=${dim}&x=${Math.floor(x)}&z=${Math.floor(z)}&zoom=0`;
+}
+
 // Minecraft time of day in ticks (0 = 06:00, 24000 per day) as a clock, e.g. 18000 -> "00:00".
 function clockTime(ticks) {
   const minutes = Math.floor(((ticks / 1000 + 6) % 24) * 60);
@@ -533,4 +562,4 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   };
 }
 
-module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement };
+module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement, terrainCode, TERRAIN, seedMapUrl };

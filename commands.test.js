@@ -67,3 +67,33 @@ test('flags movement packets the server would kick for', () => {
   assert.strictEqual(invalidMovement({ yaw: Infinity, pitch: 0 }), 'yaw=Infinity');
   assert.strictEqual(invalidMovement({ x: 4e7, y: 64, z: 0 }), 'outside the world');
 });
+
+test('sorts blocks into map terrain types, seeing through plants and air', () => {
+  const { terrainCode } = require('./commands');
+  const code = (name, boundingBox = 'block') => terrainCode({ name, boundingBox });
+  assert.strictEqual(code('grass_block'), 'g');
+  assert.strictEqual(code('dirt'), 'd');
+  assert.strictEqual(code('deepslate'), 's');
+  assert.strictEqual(code('iron_ore'), 's');
+  assert.strictEqual(code('red_sand'), 'a');
+  assert.strictEqual(code('water', 'empty'), 'w');
+  assert.strictEqual(code('seagrass', 'empty'), 'w');
+  assert.strictEqual(code('lava', 'empty'), 'l');
+  assert.strictEqual(code('oak_log'), 'o');
+  assert.strictEqual(code('birch_leaves'), 'f');
+  assert.strictEqual(code('snow', 'empty'), 'n');
+  assert.strictEqual(code('packed_ice'), 'n');
+  assert.strictEqual(code('oak_planks'), 'b');
+  assert.strictEqual(code('air', 'empty'), null);
+  assert.strictEqual(code('short_grass', 'empty'), null);
+  assert.strictEqual(code('torch', 'empty'), null);
+});
+
+test('builds a Chunkbase seed-map link without losing seed digits', () => {
+  const { seedMapUrl } = require('./commands');
+  assert.strictEqual(seedMapUrl('856192297105983400', 120.7, -35.2, 'minecraft:overworld'),
+    'https://www.chunkbase.com/apps/seed-map#seed=856192297105983400&dimension=overworld&x=120&z=-36&zoom=0');
+  assert.match(seedMapUrl('-42', 0, 0, 'the_nether'), /seed=-42&dimension=nether/);
+  assert.strictEqual(seedMapUrl('', 0, 0), null);
+  assert.strictEqual(seedMapUrl('not a seed', 0, 0), null);
+});

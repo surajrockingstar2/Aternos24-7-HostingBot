@@ -4,7 +4,7 @@ const mineflayer = require('mineflayer');
 const { Movements, pathfinder, goals } = require('mineflayer-pathfinder');
 const { GoalBlock } = goals;
 const config = require('./settings.json');
-const { commandModule, makePasswordCheck, invalidMovement } = require('./commands');
+const { commandModule, makePasswordCheck, invalidMovement, terrainCode, TERRAIN, seedMapUrl } = require('./commands');
 const express = require('express');
 const http = require('http');
 const https = require('https');
@@ -75,11 +75,20 @@ const STATUS_CSS = `
   dd { margin: 0; text-align: right; }
   .map-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px; }
   .map-head .label { margin: 0; }
-  .map { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; aspect-ratio: 1; }
-  .map i { border-radius: 2px; background: #2a2a2d; transition: background-color 300ms var(--ease); }
-  .map i:nth-child(3n) { background: #2f2f32; }
-  .map i:nth-child(7n+2) { background: #262628; }
-  .map i.bot { background: var(--accent); box-shadow: inset 0 1px 0 rgba(255,255,255,0.25); }
+  .map { display: grid; grid-template-columns: repeat(32, 1fr); gap: 1px; aspect-ratio: 1; }
+  .map i { border-radius: 1px; background: #1e1e20; transition: background-color 300ms var(--ease); }
+  /* Terrain colors: muted so the bot and players stand out */
+  .t-g { --c: #55733d; } .t-d { --c: #6e5640; } .t-s { --c: #66666b; } .t-a { --c: #b7a676; }
+  .t-w { --c: #3c628f; } .t-l { --c: #b5532d; } .t-o { --c: #7c6141; } .t-f { --c: #3c5e33; }
+  .t-n { --c: #d3d8dd; } .t-b { --c: #8a7f73; } .t-u { --c: #1e1e20; }
+  .map i[class^="t-"], .map i[class*=" t-"] { background: var(--c); }
+  .map i.bot { background: var(--text); box-shadow: 0 0 0 1px var(--bg); }
+  .map i.player { background: var(--wait); box-shadow: 0 0 0 1px var(--bg); }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--text-2); }
+  .legend li { display: flex; align-items: center; gap: 8px; }
+  .legend i { width: 10px; height: 10px; border-radius: 2px; background: var(--c); }
+  .legend i.bot { background: var(--text); }
+  .legend i.player { background: var(--wait); }
   .map-foot { display: flex; justify-content: space-between; margin-top: 12px; font-size: 12px; color: var(--muted); }
   .console { margin-top: 16px; }
   .console-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
@@ -123,6 +132,7 @@ function statusPage() {
   const name = escapeHtml(config.name);
   const server = escapeHtml(`${config.server.ip}:${config.server.port}`);
   const owner = escapeHtml((config.commands && config.commands.owner) || 'the owner');
+  const seed = config.map && /^-?\d+$/.test(String(config.map.seed)) ? String(config.map.seed) : '';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -155,11 +165,12 @@ function statusPage() {
 
       <section class="card" aria-labelledby="map-label">
         <div class="map-head">
-          <p class="label" id="map-label">Current chunk</p>
-          <span class="mono hint" id="chunk">Waiting for position</span>
+          <p class="label" id="map-label">Terrain around the bot</p>
+          <span class="mono hint"><span id="chunk">Waiting for position</span>${seed ? ' · <a id="seed-map" href="#" target="_blank" rel="noopener">Seed map</a>' : ''}</span>
         </div>
-        <div class="map" id="map" role="img" aria-label="Map of the 16 by 16 chunk the bot is standing in"></div>
-        <div class="map-foot mono"><span>North up</span><span id="local">Block in chunk unknown</span></div>
+        <div class="map" id="map" role="img" aria-label="Map of the terrain in a 32 by 32 block area around the bot"></div>
+        <div class="map-foot mono"><span>North up, 32 × 32 blocks</span><span id="local"></span></div>
+        <ul class="legend" id="legend" aria-label="Map legend"></ul>
       </section>
     </div>
 
@@ -184,9 +195,34 @@ function statusPage() {
   <script>
     const $ = id => document.getElementById(id);
     const map = $('map');
-    for (let i = 0; i < 256; i++) map.appendChild(document.createElement('i'));
+    for (let i = 0; i < 32 * 32; i++) map.appendChild(document.createElement('i'));
     const cells = map.children;
-    const mod16 = n => ((Math.floor(n) % 16) + 16) % 16;
+
+    function legendItem(className, label) {
+      const li = document.createElement('li');
+      const swatch = document.createElement('i');
+      swatch.className = className;
+      li.append(swatch, label);
+      return li;
+    }
+
+    async function updateMap() {
+      const r = await fetch('/map');
+      if (!r.ok) return;
+      const data = await r.json();
+      const seen = new Set();
+      data.rows.forEach((row, z) => [...row].forEach((code, x) => {
+        cells[z * data.size + x].className = 't-' + code;
+        seen.add(code);
+      }));
+      cells[data.bot.z * data.size + data.bot.x].className = 'bot';
+      data.players.forEach(p => { cells[p.z * data.size + p.x].className = 'player'; });
+
+      const legend = $('legend');
+      legend.replaceChildren(legendItem('bot', 'Bot'));
+      if (data.players.length) legend.append(legendItem('player', data.players.map(p => p.name).join(', ')));
+      Object.entries(data.legend).forEach(([code, label]) => { if (seen.has(code)) legend.append(legendItem('t-' + code, label)); });
+    }
 
     function uptime(s) {
       return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm ' + (s % 60) + 's';
@@ -197,7 +233,6 @@ function statusPage() {
       $('status-text').innerText = text;
     }
 
-    let botCell = -1;
     async function update() {
       try {
         const data = await (await fetch('/health')).json();
@@ -211,14 +246,10 @@ function statusPage() {
           const x = Math.floor(data.coords.x), y = Math.floor(data.coords.y), z = Math.floor(data.coords.z);
           $('coords').innerText = x + ', ' + y + ', ' + z;
           $('chunk').innerText = 'Chunk ' + Math.floor(x / 16) + ', ' + Math.floor(z / 16);
-          $('local').innerText = 'Block ' + mod16(x) + ', ' + mod16(z) + ' in chunk';
-          const cell = mod16(z) * 16 + mod16(x);
-          if (cell !== botCell) {
-            if (botCell >= 0) cells[botCell].classList.remove('bot');
-            cells[cell].classList.add('bot');
-            botCell = cell;
-          }
+          $('local').innerText = 'Centre ' + x + ', ' + z;
+          if (data.seedMap && $('seed-map')) $('seed-map').href = data.seedMap;
         }
+        if (data.status === 'connected') await updateMap();
         $('updated').innerText = 'Updated ' + new Date().toLocaleTimeString();
       } catch (e) {
         setStatus('off', 'Page offline');
@@ -347,6 +378,9 @@ app.get('/health', (req, res) => {
     dimension: (bot && bot.game) ? bot.game.dimension : null,
     health: (bot && botState.connected) ? bot.health : null,
     food: (bot && botState.connected) ? bot.food : null,
+    seedMap: (config.map && bot && bot.entity)
+      ? seedMapUrl(config.map.seed, bot.entity.position.x, bot.entity.position.z, bot.game && bot.game.dimension)
+      : null,
     lastActivity: botState.lastActivity,
     reconnectAttempts: botState.reconnectAttempts,
     memoryUsage: process.memoryUsage().heapUsed / 1024 / 1024
@@ -354,6 +388,35 @@ app.get('/health', (req, res) => {
 });
 
 app.get('/ping', (req, res) => res.send('pong'));
+
+// Terrain around the bot for the status-page map: the top block of each column in a
+// MAP_SIZE x MAP_SIZE square centred on the bot, plus nearby players.
+const MAP_SIZE = 32;
+app.get('/map', (req, res) => {
+  if (!bot || !bot.entity || !botState.connected) return res.status(503).json({ error: 'not connected' });
+  const center = bot.entity.position.floored();
+  const minX = center.x - MAP_SIZE / 2, minZ = center.z - MAP_SIZE / 2;
+  const top = (x, z) => {
+    for (let dy = 20; dy >= -40; dy--) {
+      const block = bot.blockAt(center.offset(x - center.x, dy, z - center.z));
+      if (!block) return 'u'; // chunk not loaded
+      const code = terrainCode(block);
+      if (code) return code;
+    }
+    return 'u';
+  };
+  const rows = [];
+  for (let z = minZ; z < minZ + MAP_SIZE; z++) {
+    let row = '';
+    for (let x = minX; x < minX + MAP_SIZE; x++) row += top(x, z);
+    rows.push(row);
+  }
+  const players = Object.values(bot.players)
+    .filter(p => p.entity && p.username !== bot.username)
+    .map(p => ({ name: p.username, x: Math.floor(p.entity.position.x) - minX, z: Math.floor(p.entity.position.z) - minZ }))
+    .filter(p => p.x >= 0 && p.x < MAP_SIZE && p.z >= 0 && p.z < MAP_SIZE);
+  res.json({ size: MAP_SIZE, minX, minZ, rows, bot: { x: center.x - minX, z: center.z - minZ }, players, legend: TERRAIN });
+});
 
 // Web command box: runs owner commands (e.g. !follow) from the status page.
 // Disabled unless the COMMAND_PASSWORD environment variable is set (on Render: Environment tab).
