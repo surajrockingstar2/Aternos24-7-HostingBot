@@ -52,6 +52,7 @@ Set your Minecraft username in `settings.json` → `"commands": { "enabled": tru
 | `!give <item> [count]` | Walks to you and throws you the items, e.g. `!give oak_log 16`; `!give all` hands over everything |
 | `!where` | Says its coordinates and dimension, e.g. "I'm at 120, 64, -35 in the overworld." |
 | `!time` | Says the in-game time and day, and whether you can sleep, e.g. "It's 21:30 on day 12 (night, you can sleep)." |
+| `!cmd <command>` | Runs any Minecraft command as the bot, e.g. `!cmd time set day`, `!cmd gamemode creative BWBot`, and repeats the server's answer. Most commands need the bot to be OP (`/op BWBot` in the Aternos console) |
 | `!weather` | Says whether it's clear, raining or a thunderstorm (when you can sleep) |
 | `!health` | Says its health and food, e.g. "Health 18/20, food 15/20." |
 | `!help` | Lists all commands in chat |

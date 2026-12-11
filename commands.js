@@ -228,6 +228,12 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       const night = ticks >= 12541 && ticks <= 23458; // when beds can be used
       say(`It's ${clockTime(ticks)} on day ${bot.time.day} (${night ? 'night, you can sleep' : 'day'}).`);
     },
+    cmd(_player, args) {
+      if (!args.length) return say('Usage: !cmd <Minecraft command>, e.g. !cmd time set day');
+      relayUntil = Date.now() + 2000;
+      relayed = 0;
+      bot.chat('/' + args.join(' ').replace(/^\//, '')); // runs with the bot's permissions (needs OP for most)
+    },
     weather() {
       if (bot.isRaining && bot.thunderState > 0) return say('Thunderstorm. You can sleep now.');
       say(bot.isRaining ? "It's raining (snowing in cold biomes)." : 'Clear skies.');
@@ -308,6 +314,15 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     }, 1000);
   });
 
+  // The server answers a command only to the bot, so repeat its first few answer lines.
+  let relayUntil = 0;
+  let relayed = 0;
+  bot.on('messagestr', (message, position) => {
+    if (position !== 'system' || Date.now() > relayUntil || relayed >= 3 || !message.trim()) return;
+    relayed++;
+    say(message.slice(0, 250)); // chat messages are capped at 256 characters
+  });
+
   // e.g. "120, 64, -35 in the overworld"
   function location() {
     const { x, y, z } = bot.entity.position.floored();
@@ -338,7 +353,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       // Servers only send a player's position within ~48 blocks, so say where to find the bot.
       return say(`I can't see you. I'm at ${location()}; come within about 40 blocks.`);
     }
-    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time', 'weather'].includes(cmd.name)) { // these don't move the bot
+    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time', 'weather', 'cmd'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
     }
