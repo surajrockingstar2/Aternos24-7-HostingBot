@@ -26,6 +26,40 @@ function bestWeapon(items) {
     .sort((a, b) => WEAPON_RANK.indexOf(a.name) - WEAPON_RANK.indexOf(b.name))[0];
 }
 
+// Best first, by armor points. The turtle shell is a helmet worth the same as iron.
+const ARMOR_MATERIALS = ['netherite', 'diamond', 'iron', 'turtle', 'chainmail', 'golden', 'leather'];
+const ARMOR_SLOTS = { helmet: 'head', chestplate: 'torso', leggings: 'legs', boots: 'feet' };
+const armorRank = name => {
+  const [material, piece] = name === 'turtle_helmet' ? ['turtle', 'helmet'] : name.split(/_(?=[a-z]+$)/);
+  return ARMOR_SLOTS[piece] && ARMOR_MATERIALS.includes(material) ? ARMOR_MATERIALS.indexOf(material) : Infinity;
+};
+// For each armor slot, the best piece among `items` that beats what's `worn` there.
+// worn: { head, torso, legs, feet } item names (or undefined). Returns [{ item, slot }].
+function armorUpgrades(items, worn) {
+  const picks = {};
+  for (const item of items) {
+    const piece = item.name === 'turtle_helmet' ? 'helmet' : item.name.split('_').pop();
+    const slot = ARMOR_SLOTS[piece];
+    if (!slot || armorRank(item.name) === Infinity) continue;
+    const best = picks[slot] ?? (worn[slot] ? { name: worn[slot] } : null);
+    if (!best || armorRank(item.name) < armorRank(best.name)) picks[slot] = item;
+  }
+  return Object.entries(picks)
+    .filter(([slot, item]) => item.name !== worn[slot] && item.slot !== undefined)
+    .map(([slot, item]) => ({ item, slot }));
+}
+
+// Splits words into chat messages of at most `max` characters (Minecraft's cap is 256).
+function chunkWords(words, max = 240) {
+  const lines = [''];
+  for (const word of words) {
+    const line = lines[lines.length - 1];
+    if (line && (line + ' ' + word).length > max) lines.push(word);
+    else lines[lines.length - 1] = line ? line + ' ' + word : word;
+  }
+  return lines;
+}
+
 // Minecraft time of day in ticks (0 = 06:00, 24000 per day) as a clock, e.g. 18000 -> "00:00".
 function clockTime(ticks) {
   const minutes = Math.floor(((ticks / 1000 + 6) % 24) * 60);
@@ -76,6 +110,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   let fleeLoop = null;
   let guardPos = null;
   let guardTarget = null;
+  let fishing = false;
 
   // Everything the bot answers goes through say(), so the web command box can show the replies too.
   const replies = [];
@@ -145,6 +180,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       bot.pathfinder.setGoal(null);
       bot.collectBlock.cancelTask();
       if (bot.isSleeping) bot.wake().catch(() => {});
+      if (fishing) { fishing = false; bot.activateItem(); } // reels in, which ends the cast
     },
     async sleep() {
       // Same rule Minecraft uses; checked first so the bot doesn't walk to a bed for nothing.
@@ -246,7 +282,107 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     },
     help() {
       // Built from the command list, so new commands show up here automatically.
-      say(`Commands: ${Object.keys(commands).map(name => '!' + name).join(' ')}. Example: !give oak_log 16`);
+      const names = Object.keys(commands).map(name => '!' + name);
+      for (const line of chunkWords(['Commands:', ...names])) say(line);
+      say('Example: !give oak_log 16. Details: see the README.');
+    },
+    say(_player, args) {
+      const text = args.join(' ');
+      if (!text) return say('Usage: !say <message>');
+      if (text.startsWith('/')) return say('Use !cmd to run commands.');
+      say(text);
+    },
+    players() {
+      const names = Object.keys(bot.players).filter(name => name !== bot.username);
+      say(names.length ? `Online (${names.length}): ${names.join(', ')}` : "No one else is online.");
+    },
+    async goto(_player, args) {
+      const nums = args.map(Number);
+      if (!(nums.length === 2 || nums.length === 3) || nums.some(n => !Number.isFinite(n))) {
+        return say('Usage: !goto <x> <z>, or !goto <x> <y> <z>');
+      }
+      stopFighting();
+      const goal = nums.length === 2 ? new goals.GoalXZ(nums[0], nums[1]) : new goals.GoalNear(nums[0], nums[1], nums[2], 1);
+      say(`On my way to ${nums.join(', ')}.`);
+      await bot.pathfinder.goto(goal);
+      say(`Arrived at ${location()}.`);
+    },
+    async equip(_player, [name]) {
+      const item = name && bot.inventory.items().find(i => i.name === name);
+      if (!name) return say('Usage: !equip <item>, e.g. !equip diamond_pickaxe');
+      if (!item) return say(`I don't have any ${name}.`);
+      await bot.equip(item, 'hand');
+      say(`Holding ${name}.`);
+    },
+    async eat() {
+      if (bot.food >= 20) return say("I'm not hungry.");
+      if (!findFood()) return say('I have no safe food.');
+      await eat();
+      say(`Ate. Food ${bot.food}/20.`);
+    },
+    async armor() {
+      const worn = Object.fromEntries(['head', 'torso', 'legs', 'feet'].map(slot =>
+        [slot, bot.inventory.slots[bot.getEquipmentDestSlot(slot)]?.name]));
+      const upgrades = armorUpgrades(bot.inventory.items(), worn);
+      if (!upgrades.length) return say('Already wearing the best armor I have.');
+      for (const { item, slot } of upgrades) await bot.equip(item, slot);
+      say(`Now wearing ${upgrades.map(u => u.item.name).join(', ')}.`);
+    },
+    async deposit(_player, [name, countArg]) {
+      if (!name) return say('Usage: !deposit <item> [count], or !deposit all');
+      const items = name === 'all' ? bot.inventory.items() : bot.inventory.items().filter(i => i.name === name);
+      if (!items.length) return say(name === 'all' ? 'Inventory empty.' : `I don't have any ${name}.`);
+      const chest = await openNearestChest();
+      if (!chest) return;
+      try {
+        if (name === 'all') {
+          for (const item of items) await chest.deposit(item.type, null, item.count);
+          say('Put everything in the chest.');
+        } else {
+          const have = items.reduce((sum, i) => sum + i.count, 0);
+          const count = Math.min(Number(countArg) || have, have);
+          await chest.deposit(items[0].type, null, count);
+          say(`Put ${count} ${name} in the chest.`);
+        }
+      } finally {
+        chest.close();
+      }
+    },
+    async withdraw(_player, [name, countArg]) {
+      const item = name && bot.registry.itemsByName[name];
+      if (!item) return say(name ? `Unknown item: ${name}` : 'Usage: !withdraw <item> [count]');
+      const chest = await openNearestChest();
+      if (!chest) return;
+      try {
+        const have = chest.containerCount(item.id, null);
+        if (!have) return say(`The chest has no ${name}.`);
+        const count = Math.min(Number(countArg) || have, have);
+        await chest.withdraw(item.id, null, count);
+        say(`Took ${count} ${name} from the chest.`);
+      } finally {
+        chest.close();
+      }
+    },
+    async fish() {
+      const rod = bot.inventory.items().find(i => i.name === 'fishing_rod');
+      if (!rod) return say('I need a fishing_rod.');
+      const water = bot.findBlock({ matching: bot.registry.blocksByName.water.id, maxDistance: 8 });
+      if (!water) return say('No water within 8 blocks. Bring me next to water first.');
+      stopFighting();
+      await bot.equip(rod, 'hand');
+      await bot.lookAt(water.position.offset(0.5, 0.5, 0.5));
+      fishing = true;
+      let caught = 0;
+      say('Fishing. !stop to stop.');
+      while (fishing) {
+        try {
+          await bot.fish();
+          caught++;
+        } catch (err) {
+          if (fishing) { say(`Stopped fishing: ${err.message}`); fishing = false; }
+        }
+      }
+      say(`Done fishing, caught ${caught}.`);
     },
     inv() {
       const items = bot.inventory.items().map(i => `${i.count} ${i.name}`);
@@ -323,6 +459,16 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     say(message.slice(0, 250)); // chat messages are capped at 256 characters
   });
 
+  // Walks to the nearest chest or barrel within 32 blocks and opens it, or says why it can't.
+  async function openNearestChest() {
+    const ids = ['chest', 'trapped_chest', 'barrel'].map(n => bot.registry.blocksByName[n]?.id).filter(id => id !== undefined);
+    const block = bot.findBlock({ matching: ids, maxDistance: 32 });
+    if (!block) { say('No chest or barrel within 32 blocks.'); return null; }
+    stopFighting();
+    await bot.pathfinder.goto(new goals.GoalNear(block.position.x, block.position.y, block.position.z, 2));
+    return bot.openContainer(block);
+  }
+
   // e.g. "120, 64, -35 in the overworld"
   function location() {
     const { x, y, z } = bot.entity.position.floored();
@@ -353,7 +499,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       // Servers only send a player's position within ~48 blocks, so say where to find the bot.
       return say(`I can't see you. I'm at ${location()}; come within about 40 blocks.`);
     }
-    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time', 'weather', 'cmd'].includes(cmd.name)) { // these don't move the bot
+    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time', 'weather', 'cmd', 'say', 'players', 'equip', 'eat', 'armor'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
     }
@@ -377,4 +523,4 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   };
 }
 
-module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime };
+module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords };

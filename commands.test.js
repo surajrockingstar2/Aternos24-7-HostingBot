@@ -38,3 +38,22 @@ test('converts Minecraft ticks to a clock time', () => {
   assert.strictEqual(clockTime(18000), '00:00');
   assert.strictEqual(clockTime(23999), '05:59');
 });
+
+test('picks armor upgrades per slot, keeping better pieces already worn', () => {
+  const { armorUpgrades } = require('./commands');
+  const items = names => names.map((name, slot) => ({ name, slot: 9 + slot }));
+  const pick = (inv, worn = {}) => armorUpgrades(items(inv), worn).map(u => `${u.slot}:${u.item.name}`).sort();
+  assert.deepStrictEqual(pick(['iron_helmet', 'diamond_helmet', 'leather_boots', 'dirt']), ['feet:leather_boots', 'head:diamond_helmet']);
+  assert.deepStrictEqual(pick(['iron_chestplate'], { torso: 'diamond_chestplate' }), []); // worn is better
+  assert.deepStrictEqual(pick(['netherite_leggings'], { legs: 'iron_leggings' }), ['legs:netherite_leggings']);
+  assert.deepStrictEqual(pick(['turtle_helmet', 'golden_helmet']), ['head:turtle_helmet']);
+  assert.deepStrictEqual(pick(['iron_sword', 'shield']), []);
+});
+
+test('splits help text into chat-sized messages', () => {
+  const { chunkWords } = require('./commands');
+  const words = Array.from({ length: 40 }, (_, i) => `!command${i}`);
+  const lines = chunkWords(words, 50);
+  assert.ok(lines.every(line => line.length <= 50));
+  assert.strictEqual(lines.join(' '), words.join(' '));
+});

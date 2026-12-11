@@ -1082,7 +1082,8 @@ function chatModule(bot) {
 
       if (config.chat && config.chat.respond) {
         const lowerMsg = message.toLowerCase();
-        if (lowerMsg.includes('hello') || lowerMsg.includes('hi')) {
+        // Skip commands, so e.g. "!say hello" or "!give shield" don't trigger a greeting.
+        if (!message.startsWith('!') && (lowerMsg.includes('hello') || lowerMsg.includes('hi'))) {
           bot.chat(`Hello, ${username}!`);
         }
         if (message.startsWith('!tp ')) {
