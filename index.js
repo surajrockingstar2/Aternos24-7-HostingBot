@@ -4,6 +4,10 @@ const mineflayer = require('mineflayer');
 const { Movements, pathfinder, goals } = require('mineflayer-pathfinder');
 const { GoalBlock } = goals;
 const config = require('./settings.json');
+// "BW26.aternos.me" style addresses: Aternos moves servers between ports, and its DNS (SRV record)
+// always points at the current one. Leaving the port out lets the bot look it up on every connect.
+// Only set "port" in settings.json for servers without SRV records.
+const serverAddress = config.server.port ? `${config.server.ip}:${config.server.port}` : config.server.ip;
 const { commandModule, invalidMovement, terrainCode, TERRAIN, seedMapUrl, COMMAND_HELP } = require('./commands');
 const express = require('express');
 const http = require('http');
@@ -158,7 +162,7 @@ const STATUS_CSS = `
 
 function statusPage() {
   const name = escapeHtml(config.name);
-  const server = escapeHtml(`${config.server.ip}:${config.server.port}`);
+  const server = escapeHtml(serverAddress);
   const owner = escapeHtml((config.commands && config.commands.owner) || 'the owner');
   const seed = config.map && /^-?\d+$/.test(String(config.map.seed)) ? String(config.map.seed) : '';
   return `<!DOCTYPE html>
@@ -533,6 +537,7 @@ setInterval(() => {
   const mem = process.memoryUsage();
   const heapMB = (mem.heapUsed / 1024 / 1024).toFixed(2);
   console.log(`[Memory] Heap: ${heapMB} MB`);
+  if (bot && botState.connected) logWhereConnected();
 }, 5 * 60 * 1000);
 
 // ============================================================
@@ -622,7 +627,7 @@ function createBot() {
   }
 
   console.log(`[Bot] Creating bot instance...`);
-  console.log(`[Bot] Connecting to ${config.server.ip}:${config.server.port}`);
+  console.log(`[Bot] Connecting to ${serverAddress}${config.server.port ? '' : ' (port looked up from DNS)'}`);
 
   try {
     // FIX: use version:false to auto-detect server version so the bot can join any server.
@@ -633,7 +638,7 @@ function createBot() {
       password: config['bot-account'].password || undefined,
       auth: config['bot-account'].type,
       host: config.server.ip,
-      port: config.server.port,
+      port: config.server.port || 25565, // 25565 = "not set": minecraft-protocol then looks up the SRV record
       version: botVersion,
       hideErrors: false,
       checkTimeoutInterval: 60000 // notice a dead connection (e.g. Aternos restarted) within a minute, then reconnect
@@ -670,6 +675,7 @@ function createBot() {
       isReconnecting = false;
 
       console.log(`[Bot] [+] Successfully spawned on server! (Version: ${bot.version})`);
+      logWhereConnected();
       if (config.discord && config.discord.events && config.discord.events.connect) {
         sendDiscordWebhook(`[+] **Connected** to \`${config.server.ip}\``, 0x4ade80);
       }
@@ -771,6 +777,16 @@ function guardMovementPackets(bot) {
     }
     return write(name, packet);
   };
+}
+
+// Which server the bot actually reached (after the DNS port lookup) and who is on it, so the
+// logs show at a glance whether it is on the right server.
+function logWhereConnected() {
+  try {
+    const socket = bot._client.socket;
+    const players = Object.keys(bot.players).filter(name => name !== bot.username);
+    console.log(`[Status] ${bot.username} on ${socket.remoteAddress}:${socket.remotePort}, players online: ${players.join(', ') || 'none'}`);
+  } catch (e) { /* not connected */ }
 }
 
 function scheduleReconnect() {
@@ -1339,7 +1355,7 @@ process.on('SIGINT', () => {
 console.log('='.repeat(50));
 console.log('  Minecraft AFK Bot v2.5 - Bug-Fixed Edition');
 console.log('='.repeat(50));
-console.log(`Server: ${config.server.ip}:${config.server.port}`);
+console.log(`Server: ${serverAddress}`);
 console.log(`Version: ${config.server.version}`);
 console.log(`Auto-Reconnect: ${config.utils['auto-reconnect'] ? 'Enabled' : 'Disabled'}`);
 console.log('='.repeat(50));

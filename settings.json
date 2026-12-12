@@ -7,7 +7,6 @@
   },
   "server": {
     "ip": "BW26.aternos.me",
-    "port": 30223,
     "version": "26.1",
     "try-creative": false
   },
