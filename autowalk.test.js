@@ -49,3 +49,38 @@ test('!autowalk stops before a drop and before lava', { timeout: 90000 }, async 
   assert.ok(await until(() => replies.includes('Stopped: lava ahead.'), 10000), `bot should stop before lava, said: ${JSON.stringify(replies)}`);
   assert.ok(bot.entity.position.x > q.x - 4, 'bot should not reach the lava');
 });
+
+test('!biome and !autowalk <biome>', { timeout: 90000 }, async t => {
+  const { bot, owner, replies } = await startWorld(t);
+  assert.ok(await until(() => bot.entity.onGround, 10000), 'bot should land first');
+  const answer = async command => {
+    const before = replies.length;
+    owner.chat(command);
+    assert.ok(await until(() => replies.length > before, 10000), `bot should answer ${command}`);
+    return replies[before];
+  };
+
+  // The test server (flying-squid) doesn't assign biomes, so its world reports no biome name.
+  const here = bot.blockAt(bot.entity.position.floored()).biome.name;
+  if (here) {
+    assert.strictEqual(await answer('!biome'), `I'm in ${here.replace(/_/g, ' ')}.`);
+    assert.strictEqual(await answer(`!autowalk ${here}`), `Already in ${here.replace(/_/g, ' ')}.`);
+  } else {
+    assert.strictEqual(await answer('!biome'), "I'm in an unknown biome.");
+  }
+  assert.match(await answer('!autowalk not_a_biome'), /^Usage: !autowalk/);
+
+  // A biome that isn't nearby: the bot starts exploring, and !stop cancels the search.
+  const target = here === 'desert' ? 'jungle' : 'desert';
+  const start = bot.entity.position.clone();
+  assert.strictEqual(await answer(`!autowalk ${target}`), `Looking for ${target}. !stop to stop.`);
+  await wait(3000);
+  assert.ok(bot.entity.position.distanceTo(start) > 3, 'bot should be exploring');
+  owner.chat('!stop');
+  await wait(1000);
+  const stopped = bot.entity.position.clone();
+  const count = replies.length;
+  await wait(2000);
+  assert.ok(bot.entity.position.distanceTo(stopped) < 0.5, 'bot should stand still after !stop');
+  assert.strictEqual(replies.length, count, `no more search messages after !stop, got: ${JSON.stringify(replies.slice(count))}`);
+});

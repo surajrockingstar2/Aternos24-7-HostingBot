@@ -109,3 +109,13 @@ test('works out where !walk goes', () => {
   assert.strictEqual(walkTarget(0, 0, 'north', '-3'), null);
   assert.strictEqual(walkTarget(0, 0, 'north', 'far'), null);
 });
+
+test('finds the nearest spot in a biome among the loaded columns', () => {
+  const { nearestBiome } = require('./commands');
+  // A desert east of x=40 and a smaller desert patch at (-20, -20); nothing loaded beyond 100.
+  const biomeAt = (x, z) => Math.hypot(x, z) > 100 ? undefined
+    : x >= 40 ? 'desert' : (Math.abs(x + 20) <= 4 && Math.abs(z + 20) <= 4) ? 'desert' : 'plains';
+  assert.deepStrictEqual(nearestBiome(0, 0, 'desert', biomeAt), { x: -16, z: -16, distance: 23 });
+  assert.deepStrictEqual(nearestBiome(30, 0, 'desert', biomeAt), { x: 42, z: 0, distance: 12 });
+  assert.strictEqual(nearestBiome(0, 0, 'jungle', biomeAt), null);
+});
