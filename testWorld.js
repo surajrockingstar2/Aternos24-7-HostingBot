@@ -48,16 +48,23 @@ async function startWorld(t) {
   const distance = () => bot.entity.position.distanceTo(owner.entity.position);
 
   // Teleports the owner to the bot's position plus (dx, dz) and waits until both the owner
-  // and the bot see it there, so a following command targets the new spot.
-  async function teleportOwner(dx, dz) {
+  // and the bot see it there, so a following command targets the new spot. Pass
+  // { botMustSee: false } when the bot doesn't need to see the owner: the test server sometimes
+  // never tells the bot about a player who teleported in.
+  async function teleportOwner(dx, dz, { botMustSee = true } = {}) {
     // Players spawn slightly in the air; aim from where the bot stands, not mid-fall.
     if (!await until(() => bot.entity.onGround, 10000)) throw new Error('bot never landed');
     const target = bot.entity.position.floored().offset(dx, 0, dz);
-    owner.chat(`/tp ${target.x} ${target.y} ${target.z}`);
     const flat = pos => Math.hypot(pos.x - target.x - 0.5, pos.z - target.z - 0.5); // ignore height
     const arrived = () => flat(owner.entity.position) < 2 &&
-      bot.players.Owner?.entity && flat(bot.players.Owner.entity.position) < 2;
-    if (!await until(arrived, 10000)) throw new Error(`owner did not arrive at ${target}`);
+      (!botMustSee || (bot.players.Owner?.entity && flat(bot.players.Owner.entity.position) < 2));
+    // On a busy machine the test server sometimes drops the first /tp, so send it up to 3 times.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      owner.chat(`/tp ${target.x} ${target.y} ${target.z}`);
+      if (await until(arrived, 5000)) return;
+    }
+    const seen = bot.players.Owner?.entity?.position;
+    throw new Error(`owner did not arrive at ${target}: owner is at ${owner.entity.position.floored()}, bot sees the owner at ${seen ? seen.floored() : 'nowhere'}`);
   }
 
   return { bot, owner, replies, distance, teleportOwner, api };

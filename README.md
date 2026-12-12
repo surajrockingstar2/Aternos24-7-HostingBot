@@ -79,7 +79,7 @@ Set your Minecraft username in `settings.json` → `"commands": { "enabled": tru
 | `!inv` | Lists its inventory |
 | `!stop` | Stops everything and goes back to its normal AFK movement |
 
-*   **From the status page**: set a `COMMAND_PASSWORD` environment variable on Render (service → Environment). The status page then has a "Send a command" box: enter the password and a command such as `!inv`. Replies show under the box (long commands like `!collect` answer in game chat). After 5 wrong passwords the box locks for 15 minutes. Never put the password in `settings.json`: this repo is public.
+*   **From the status page**: the console card sends any command to the bot. It has no password, so anyone who opens the page can control the bot; keep its address to yourself.
 *   The status page's command box has a button for every command: click one to fill in the command, edit it, and press Send.
 *   While it is doing a command, the AFK walking pauses. `!stop` turns it back on.
 *   **Auto-eat** (if `combat.auto-eat` is on): eats the most filling safe food when hungry, never rotten flesh or other harmful food.

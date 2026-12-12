@@ -28,7 +28,7 @@ test('!day, !night and !tphere run their Minecraft commands', { timeout: 60000 }
   owner.chat('!day');
   assert.ok(await until(() => !isNight(), 10000), `it should become day, time is ${bot.time.timeOfDay}`);
 
-  await teleportOwner(12, 0);
+  await teleportOwner(12, 0, { botMustSee: false }); // !tphere is done by the server, not by the bot looking
   assert.ok(distance() > 8, 'owner should be away from the bot first');
   owner.chat('!tphere');
   assert.ok(await until(() => distance() < 2, 10000), `bot should teleport to the owner, is ${distance().toFixed(1)} blocks away`);

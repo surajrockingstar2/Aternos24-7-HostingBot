@@ -5,7 +5,6 @@
 
 const { Movements, goals } = require('mineflayer-pathfinder');
 const collectBlock = require('mineflayer-collectblock').plugin;
-const crypto = require('crypto');
 
 // Parses "!cmd args" chat messages; returns null for anything else.
 function parseCommand(message) {
@@ -171,30 +170,6 @@ function clockTime(ticks) {
   const minutes = Math.floor(((ticks / 1000 + 6) % 24) * 60);
   const pad = n => String(n).padStart(2, '0');
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
-}
-
-// Password check for the web command box. After MAX_FAILURES wrong passwords in a row,
-// every attempt is refused for LOCKOUT_MS, so the public status page can't be brute-forced.
-const MAX_FAILURES = 5;
-const LOCKOUT_MS = 15 * 60 * 1000;
-function makePasswordCheck(password, now = Date.now) {
-  const hash = text => crypto.createHash('sha256').update(String(text)).digest();
-  const expected = hash(password);
-  let failures = 0;
-  let lockedUntil = 0;
-  // Returns 'ok', 'wrong' or 'locked'.
-  return attempt => {
-    if (now() < lockedUntil) return 'locked';
-    if (crypto.timingSafeEqual(hash(attempt), expected)) {
-      failures = 0;
-      return 'ok';
-    }
-    if (++failures >= MAX_FAILURES) {
-      failures = 0;
-      lockedUntil = now() + LOCKOUT_MS;
-    }
-    return 'wrong';
-  };
 }
 
 const BAD_FOOD = new Set(['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'chorus_fruit', 'suspicious_stew']);
@@ -756,4 +731,4 @@ function commandModule(bot, { owner, autoEat, addInterval, homeStore }) {
   };
 }
 
-module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement, terrainCode, TERRAIN, seedMapUrl, walkTarget, nearestBiome, COMMAND_HELP };
+module.exports = { commandModule, parseCommand, bestWeapon, clockTime, armorUpgrades, chunkWords, invalidMovement, terrainCode, TERRAIN, seedMapUrl, walkTarget, nearestBiome, COMMAND_HELP };
