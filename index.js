@@ -671,7 +671,13 @@ function createBot() {
       clearBotTimeouts();
       botState.connected = true;
       botState.lastActivity = Date.now();
-      botState.reconnectAttempts = 0;
+      // Only treat the connection as healthy (and reset the retry delay) after a minute online.
+      // If the server kicks the bot right after joining, the delay keeps growing instead of the
+      // bot rejoining every few seconds.
+      const thisBot = bot;
+      setTimeout(() => {
+        if (bot === thisBot && botState.connected) botState.reconnectAttempts = 0;
+      }, 60000);
       isReconnecting = false;
 
       console.log(`[Bot] [+] Successfully spawned on server! (Version: ${bot.version})`);
