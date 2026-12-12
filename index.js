@@ -32,20 +32,42 @@ let botState = {
 // ============================================================
 const escapeHtml = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Draws a dim, blocky grass-over-dirt pattern (like a Minecraft hillside) and uses it as
+// the page background, as in the Canva design. Runs in the browser; no image file needed.
+const PIXEL_BACKGROUND = `<script>
+  (function () {
+    const block = 32, cols = 32, rows = 48, canvas = document.createElement('canvas');
+    canvas.width = cols * block; canvas.height = rows * block;
+    const ctx = canvas.getContext('2d');
+    const grass = ['#26331c', '#2b3a1f', '#223018', '#2f4022'], dirt = ['#2a2018', '#30241a', '#251c15', '#2d2219'];
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const ground = y < 2 || (y < 4 && Math.random() < 0.35) ? grass : dirt;
+      ctx.fillStyle = ground[Math.floor(Math.random() * ground.length)];
+      ctx.fillRect(x * block, y * block, block, block);
+    }
+    document.body.style.backgroundImage = 'url(' + canvas.toDataURL() + ')';
+    document.body.style.backgroundSize = (cols * block) + 'px ' + (rows * block) + 'px';
+    document.body.style.backgroundRepeat = 'repeat-x'; // one grass strip at the top, plain dirt below
+    document.body.style.backgroundColor = '#2a2018';
+  })();
+</script>`;
+
 const PAGE_CSS = `
-  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600&family=VT323&display=swap');
   :root {
     --bg: #141415; --deep: #0f0f10; --card: #19191b; --raised: #232325;
     --line: rgba(237, 237, 237, 0.08);
     --text: #ededed; --text-2: #a1a1a6; --muted: #85858b;
     --accent: #7cb860; --danger: #e5484d; --wait: #d9a441;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
-    --mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --pixel: 'Pixelify Sans', system-ui, sans-serif; /* Minecraft-style pixel font, from the Canva design */
+    --mono: var(--pixel);
+    --console: 'VT323', ui-monospace, monospace; /* pixel monospace keeps console columns aligned */
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 400 14px/20px 'IBM Plex Sans', system-ui, sans-serif;
+    margin: 0; background: var(--bg) fixed; color: var(--text);
+    font: 400 14px/20px var(--pixel);
     -webkit-font-smoothing: antialiased;
   }
   a { color: var(--text); text-underline-offset: 3px; text-decoration-color: var(--muted); }
@@ -70,9 +92,9 @@ const STATUS_CSS = `
   .light.on { background: var(--accent); }
   .light.wait { background: var(--wait); }
   .light.off { background: var(--danger); }
-  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 12px 24px; }
+  dl { margin: 0; display: grid; grid-template-columns: 1fr 1fr; }
+  dt, dd { margin: 0; padding: 12px 0; border-top: 1px solid var(--line); }
   dt { color: var(--muted); }
-  dd { margin: 0; text-align: right; }
   .map-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px; }
   .map-head .label { margin: 0; }
   .map { display: grid; grid-template-columns: repeat(32, 1fr); gap: 1px; aspect-ratio: 1; }
@@ -97,7 +119,7 @@ const STATUS_CSS = `
   .log {
     height: 160px; overflow-y: auto; margin: 0 0 16px; padding: 12px 16px;
     background: var(--deep); border: 1px solid var(--line); border-radius: 8px;
-    font: 400 13px/20px var(--mono); color: var(--text-2); white-space: pre-wrap;
+    font: 400 18px/20px var(--console); color: var(--text-2); white-space: pre-wrap;
   }
   .log .in { color: var(--text); }
   .log .err { color: var(--danger); }
@@ -107,12 +129,12 @@ const STATUS_CSS = `
     background: var(--raised); color: var(--text); font: inherit; min-width: 0;
     transition: border-color 160ms var(--ease);
   }
-  input#cmd-text { font-family: var(--mono); }
+  input#cmd-text { font-family: var(--console); font-size: 18px; }
   input::placeholder { color: var(--muted); }
   input:focus { border-color: rgba(237,237,237,0.24); outline: none; }
   button {
     height: 40px; padding: 0 20px; border: 0; border-radius: 8px; cursor: pointer;
-    background: var(--text); color: #141415; font: 500 14px/1 'IBM Plex Sans', sans-serif;
+    background: var(--text); color: #141415; font: 500 14px/1 var(--pixel);
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
     transition: background-color 160ms var(--ease), transform 120ms var(--ease);
   }
@@ -191,6 +213,7 @@ function statusPage() {
 
     <footer><span>Refreshes every 5 seconds</span><span class="mono" id="updated"></span></footer>
   </main>
+  ${PIXEL_BACKGROUND}
 
   <script>
     const $ = id => document.getElementById(id);
@@ -363,6 +386,7 @@ function guidePage() {
       </li>
     </ol>
   </main>
+  ${PIXEL_BACKGROUND}
 </body>
 </html>`;
 }
