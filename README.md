@@ -72,10 +72,15 @@ Set your Minecraft username in `settings.json` → `"commands": { "enabled": tru
 | `!deposit <item> [count]` / `!deposit all` | Puts items into the nearest chest or barrel within 32 blocks |
 | `!withdraw <item> [count]` | Takes items out of the nearest chest or barrel |
 | `!fish` | Fishes with a `fishing_rod` in water within 8 blocks until `!stop` |
+| `!day` / `!night` | Sets the time (needs the bot to be OP) |
+| `!sun` / `!rain` | Sets the weather (needs OP) |
+| `!tphere` | Teleports the bot to you (needs OP) |
+| `!help [command]` | Lists all commands, or explains one, e.g. `!help give` |
 | `!inv` | Lists its inventory |
 | `!stop` | Stops everything and goes back to its normal AFK movement |
 
 *   **From the status page**: set a `COMMAND_PASSWORD` environment variable on Render (service → Environment). The status page then has a "Send a command" box: enter the password and a command such as `!inv`. Replies show under the box (long commands like `!collect` answer in game chat). After 5 wrong passwords the box locks for 15 minutes. Never put the password in `settings.json`: this repo is public.
+*   The status page's command box has a button for every command: click one to fill in the command, edit it, and press Send.
 *   While it is doing a command, the AFK walking pauses. `!stop` turns it back on.
 *   **Auto-eat** (if `combat.auto-eat` is on): eats the most filling safe food when hungry, never rotten flesh or other harmful food.
 *   **Fleeing**: at 3 hearts or less with a hostile mob near, it runs away. If it was guarding, it eats, heals to 8 hearts (up to 90 seconds) and goes back to guarding.
