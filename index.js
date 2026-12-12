@@ -525,6 +525,18 @@ setInterval(() => {
 // ============================================================
 // RECONNECTION & TIMEOUT MANAGEMENT
 // ============================================================
+// !sethome / !home: saved to home.json so it survives reconnects and restarts. Render's free
+// plan wipes files on redeploy, so settings.json "home": {x, y, z, dimension} is the fallback.
+const HOME_FILE = require('path').join(__dirname, 'home.json');
+const homeStore = {
+  get() {
+    try { return JSON.parse(require('fs').readFileSync(HOME_FILE, 'utf8')); } catch (e) { return config.home || null; }
+  },
+  set(home) {
+    try { require('fs').writeFileSync(HOME_FILE, JSON.stringify(home)); } catch (e) { console.log('[Home] Could not save home:', e.message); }
+  }
+};
+
 let bot = null;
 let commandsApi = null; // set while owner chat commands are enabled; isBusy() pauses AFK movement
 let activeIntervals = [];
@@ -781,7 +793,8 @@ function initializeModules(bot, mcData, defaultMove) {
       commandsApi = commandModule(bot, {
         owner: config.commands.owner,
         autoEat: config.combat && config.combat['auto-eat'],
-        addInterval
+        addInterval,
+        homeStore
       });
     } else {
       console.log('[Commands] Set commands.owner in settings.json to your Minecraft username to enable chat commands');
