@@ -124,6 +124,48 @@ function nearestBiome(cx, cz, name, biomeAt, radius = 160, step = 4) {
   return best;
 }
 
+// One line of help per command: shown by "!help <command>" and as buttons on the status page.
+// A test checks every command has an entry.
+const COMMAND_HELP = {
+  come: ['!come', 'Walks to you'],
+  follow: ['!follow', 'Follows you until !stop'],
+  stop: ['!stop', 'Stops everything and goes back to AFK'],
+  goto: ['!goto <x> <z>', 'Walks to coordinates, e.g. !goto 100 200'],
+  walk: ['!walk <direction> [blocks]', 'Walks blocks north/south/east/west, e.g. !walk north 20'],
+  autowalk: ['!autowalk [direction|biome]', 'Keeps walking until !stop, or to a biome, e.g. !autowalk desert'],
+  autorun: ['!autorun [direction]', 'Keeps sprinting until !stop'],
+  home: ['!home', 'Walks to the saved home'],
+  sethome: ['!sethome', 'Saves where the bot stands as home'],
+  sleep: ['!sleep', 'Sleeps in a nearby bed at night'],
+  collect: ['!collect <block> [count]', 'Mines blocks, e.g. !collect oak_log 10'],
+  craft: ['!craft <item> [count]', 'Crafts an item, e.g. !craft stick 8'],
+  attack: ['!attack', 'Fights the nearest hostile mob'],
+  guard: ['!guard', 'Guards this spot from mobs'],
+  fish: ['!fish', 'Fishes in nearby water until !stop'],
+  drop: ['!drop <item> [count]', 'Throws items towards you, or !drop all'],
+  give: ['!give <item> [count]', 'Walks to you and hands over items'],
+  equip: ['!equip <item>', 'Holds an item, e.g. !equip diamond_pickaxe'],
+  eat: ['!eat', 'Eats its best food now'],
+  armor: ['!armor', 'Puts on its best armor'],
+  deposit: ['!deposit <item> [count]', 'Puts items in the nearest chest, or !deposit all'],
+  withdraw: ['!withdraw <item> [count]', 'Takes items from the nearest chest'],
+  inv: ['!inv', 'Lists its inventory'],
+  where: ['!where', 'Says its coordinates'],
+  biome: ['!biome', 'Says which biome it is in'],
+  health: ['!health', 'Says its health and food'],
+  time: ['!time', 'Says the in-game time'],
+  weather: ['!weather', 'Says the weather'],
+  players: ['!players', 'Lists who is online'],
+  say: ['!say <message>', 'Says something in chat'],
+  cmd: ['!cmd <command>', 'Runs a Minecraft command as the bot (needs OP)'],
+  day: ['!day', 'Sets the time to day (needs OP)'],
+  night: ['!night', 'Sets the time to night (needs OP)'],
+  sun: ['!sun', 'Clears the weather (needs OP)'],
+  rain: ['!rain', 'Makes it rain (needs OP)'],
+  tphere: ['!tphere', 'Teleports the bot to you (needs OP)'],
+  help: ['!help [command]', 'Lists commands, or explains one']
+};
+
 // Minecraft time of day in ticks (0 = 06:00, 24000 per day) as a clock, e.g. 18000 -> "00:00".
 function clockTime(ticks) {
   const minutes = Math.floor(((ticks / 1000 + 6) % 24) * 60);
@@ -342,10 +384,13 @@ function commandModule(bot, { owner, autoEat, addInterval, homeStore }) {
     },
     cmd(_player, args) {
       if (!args.length) return say('Usage: !cmd <Minecraft command>, e.g. !cmd time set day');
-      relayUntil = Date.now() + 2000;
-      relayed = 0;
-      bot.chat('/' + args.join(' ').replace(/^\//, '')); // runs with the bot's permissions (needs OP for most)
+      runMinecraft(args.join(' '));
     },
+    day() { runMinecraft('time set day'); },
+    night() { runMinecraft('time set night'); },
+    sun() { runMinecraft('weather clear'); },
+    rain() { runMinecraft('weather rain'); },
+    tphere() { runMinecraft(`tp ${bot.username} ${owner}`); },
     weather() {
       if (bot.isRaining && bot.thunderState > 0) return say('Thunderstorm. You can sleep now.');
       say(bot.isRaining ? "It's raining (snowing in cold biomes)." : 'Clear skies.');
@@ -356,11 +401,15 @@ function commandModule(bot, { owner, autoEat, addInterval, homeStore }) {
     where() {
       say(`I'm at ${location()}.`);
     },
-    help() {
+    help(_player, [name]) {
+      if (name) {
+        const help = COMMAND_HELP[name.replace(/^!/, '').toLowerCase()];
+        return say(help ? `${help[0]}: ${help[1]}` : `No command !${name.replace(/^!/, '')}. Type !help for the list.`);
+      }
       // Built from the command list, so new commands show up here automatically.
-      const names = Object.keys(commands).map(name => '!' + name);
+      const names = Object.keys(commands).map(n => '!' + n);
       for (const line of chunkWords(['Commands:', ...names])) say(line);
-      say('Example: !give oak_log 16. Details: see the README.');
+      say('Type !help <command> for details, e.g. !help give');
     },
     say(_player, args) {
       const text = args.join(' ');
@@ -626,6 +675,13 @@ function commandModule(bot, { owner, autoEat, addInterval, homeStore }) {
     }, 1000);
   });
 
+  // Runs a Minecraft command as the bot (needs OP for most) and repeats the server's answer.
+  function runMinecraft(command) {
+    relayUntil = Date.now() + 2000;
+    relayed = 0;
+    bot.chat('/' + command.replace(/^\//, ''));
+  }
+
   // The server answers a command only to the bot, so repeat its first few answer lines.
   let relayUntil = 0;
   let relayed = 0;
@@ -675,7 +731,7 @@ function commandModule(bot, { owner, autoEat, addInterval, homeStore }) {
       // Servers only send a player's position within ~48 blocks, so say where to find the bot.
       return say(`I can't see you. I'm at ${location()}; come within about 40 blocks.`);
     }
-    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time', 'weather', 'cmd', 'say', 'players', 'equip', 'eat', 'armor', 'biome', 'sethome'].includes(cmd.name)) { // these don't move the bot
+    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time', 'weather', 'cmd', 'say', 'players', 'equip', 'eat', 'armor', 'biome', 'sethome', 'day', 'night', 'sun', 'rain'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
     }
@@ -695,8 +751,9 @@ function commandModule(bot, { owner, autoEat, addInterval, homeStore }) {
   return {
     isBusy: () => commandMode || !!fleeLoop,
     run,
-    repliesSince: time => replies.filter(r => r.time >= time).map(r => r.message)
+    repliesSince: time => replies.filter(r => r.time >= time).map(r => r.message),
+    commandNames: Object.keys(commands)
   };
 }
 
-module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement, terrainCode, TERRAIN, seedMapUrl, walkTarget, nearestBiome };
+module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement, terrainCode, TERRAIN, seedMapUrl, walkTarget, nearestBiome, COMMAND_HELP };

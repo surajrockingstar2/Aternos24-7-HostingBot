@@ -40,7 +40,7 @@ async function startWorld(t) {
   bot.loadPlugin(pathfinder);
   await Promise.all([joined(bot), joined(owner)]);
   bot.pathfinder.setMovements(new Movements(bot));
-  commandModule(bot, { owner: 'Owner', autoEat: false, addInterval: (fn, ms) => { const id = setInterval(fn, ms); intervals.push(id); return id; } });
+  const api = commandModule(bot, { owner: 'Owner', autoEat: false, addInterval: (fn, ms) => { const id = setInterval(fn, ms); intervals.push(id); return id; } });
 
   const replies = [];
   owner.on('chat', (username, message) => { if (username === 'TestBot') replies.push(message); });
@@ -60,7 +60,7 @@ async function startWorld(t) {
     if (!await until(arrived, 10000)) throw new Error(`owner did not arrive at ${target}`);
   }
 
-  return { bot, owner, replies, distance, teleportOwner };
+  return { bot, owner, replies, distance, teleportOwner, api };
 }
 
 module.exports = { startWorld, until, wait };

@@ -4,7 +4,7 @@ const mineflayer = require('mineflayer');
 const { Movements, pathfinder, goals } = require('mineflayer-pathfinder');
 const { GoalBlock } = goals;
 const config = require('./settings.json');
-const { commandModule, makePasswordCheck, invalidMovement, terrainCode, TERRAIN, seedMapUrl } = require('./commands');
+const { commandModule, makePasswordCheck, invalidMovement, terrainCode, TERRAIN, seedMapUrl, COMMAND_HELP } = require('./commands');
 const express = require('express');
 const http = require('http');
 const https = require('https');
@@ -116,6 +116,12 @@ const STATUS_CSS = `
   .console-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
   .console-head .label { margin: 0; }
   .hint { font-size: 12px; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+  .chips button {
+    height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--raised); color: var(--text-2); font: 400 13px/1 var(--pixel); box-shadow: none;
+  }
+  .chips button:hover { background: #2c2c2f; color: var(--text); }
   .log {
     height: 160px; overflow-y: auto; margin: 0 0 16px; padding: 12px 16px;
     background: var(--deep); border: 1px solid var(--line); border-radius: 8px;
@@ -201,6 +207,7 @@ function statusPage() {
         <p class="label" id="console-label">Console</p>
         <span class="hint">Runs as ${owner}. Try !help</span>
       </div>
+      <div class="chips" id="chips" aria-label="Commands"></div>
       <pre class="log" id="log" aria-live="polite">Replies to your commands show here.</pre>
       <form class="row" id="cmd-form">
         <label class="visually-hidden" for="cmd-password">Password</label>
@@ -280,6 +287,22 @@ function statusPage() {
     }
     setInterval(update, 5000);
     update();
+
+    // One button per command: fills the command box (with its usage as a template if it takes
+    // arguments) so you can edit and send it.
+    fetch('/commands').then(r => r.json()).then(list => list.forEach(c => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = '!' + c.name;
+      b.title = c.usage + ' - ' + c.description;
+      b.addEventListener('click', () => {
+        const input = $('cmd-text');
+        input.value = c.usage.replace(/ \\[.*$/, ''); // drop optional [parts]
+        input.focus();
+        if (c.usage.includes('<')) input.setSelectionRange(input.value.indexOf('<'), input.value.length);
+      });
+      $('chips').appendChild(b);
+    }));
 
     const log = $('log');
     let fresh = true;
@@ -412,6 +435,9 @@ app.get('/health', (req, res) => {
 });
 
 app.get('/ping', (req, res) => res.send('pong'));
+
+// Every command with its usage and description, for the status page's command buttons.
+app.get('/commands', (req, res) => res.json(Object.entries(COMMAND_HELP).map(([name, [usage, description]]) => ({ name, usage, description }))));
 
 // Terrain around the bot for the status-page map: the top block of each column in a
 // MAP_SIZE x MAP_SIZE square centred on the bot, plus nearby players.
@@ -620,7 +646,7 @@ function createBot() {
       port: config.server.port,
       version: botVersion,
       hideErrors: false,
-      checkTimeoutInterval: 600000
+      checkTimeoutInterval: 60000 // notice a dead connection (e.g. Aternos restarted) within a minute, then reconnect
     });
 
     bot.loadPlugin(pathfinder);
