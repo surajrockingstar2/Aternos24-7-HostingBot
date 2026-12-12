@@ -4,7 +4,7 @@ const mineflayer = require('mineflayer');
 const { Movements, pathfinder, goals } = require('mineflayer-pathfinder');
 const { GoalBlock } = goals;
 const config = require('./settings.json');
-const { commandModule, makePasswordCheck, invalidMovement, terrainCode, TERRAIN, seedMapUrl, COMMAND_HELP } = require('./commands');
+const { commandModule, invalidMovement, terrainCode, TERRAIN, seedMapUrl, COMMAND_HELP } = require('./commands');
 const express = require('express');
 const http = require('http');
 const https = require('https');
@@ -129,7 +129,7 @@ const STATUS_CSS = `
   }
   .log .in { color: var(--text); }
   .log .err { color: var(--danger); }
-  .row { display: grid; grid-template-columns: 200px 1fr auto; gap: 8px; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
   input {
     height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line);
     background: var(--raised); color: var(--text); font: inherit; min-width: 0;
@@ -210,8 +210,6 @@ function statusPage() {
       <div class="chips" id="chips" aria-label="Commands"></div>
       <pre class="log" id="log" aria-live="polite">Replies to your commands show here.</pre>
       <form class="row" id="cmd-form">
-        <label class="visually-hidden" for="cmd-password">Password</label>
-        <input type="password" id="cmd-password" placeholder="Password" autocomplete="current-password" required>
         <label class="visually-hidden" for="cmd-text">Command</label>
         <input type="text" id="cmd-text" placeholder="!where" autocomplete="off" required>
         <button type="submit" id="send">Send</button>
@@ -324,7 +322,7 @@ function statusPage() {
         const r = await fetch('/command', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password: $('cmd-password').value, command })
+          body: JSON.stringify({ command })
         });
         const data = await r.json();
         if (data.error) write(data.error, 'err');
@@ -469,16 +467,8 @@ app.get('/map', (req, res) => {
 });
 
 // Web command box: runs owner commands (e.g. !follow) from the status page.
-// Disabled unless the COMMAND_PASSWORD environment variable is set (on Render: Environment tab).
-const checkCommandPassword = process.env.COMMAND_PASSWORD ? makePasswordCheck(process.env.COMMAND_PASSWORD) : null;
+// No password, by the owner's choice: anyone who can open the page can send commands.
 app.post('/command', express.json({ limit: '1kb' }), async (req, res) => {
-  if (!checkCommandPassword) {
-    return res.status(503).json({ error: 'Commands from this page are off. Set COMMAND_PASSWORD in Render to turn them on.' });
-  }
-  const result = checkCommandPassword(req.body && req.body.password);
-  if (result === 'locked') return res.status(429).json({ error: 'Too many wrong passwords. Try again in 15 minutes.' });
-  if (result !== 'ok') return res.status(401).json({ error: 'Wrong password.' });
-
   const text = String((req.body && req.body.command) || '').trim();
   if (!commandsApi || !botState.connected) return res.status(503).json({ error: 'The bot is not connected to the server.' });
   const sentAt = Date.now();

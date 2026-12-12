@@ -17,19 +17,6 @@ test('picks the best sword, then axes, ignores non-weapons', () => {
   assert.strictEqual(bestWeapon(items(['dirt'])), undefined);
 });
 
-test('password check accepts the right password and locks out after 5 wrong ones', () => {
-  const { makePasswordCheck } = require('./commands');
-  let clock = 0;
-  const check = makePasswordCheck('secret', () => clock);
-  assert.strictEqual(check('secret'), 'ok');
-  for (let i = 0; i < 4; i++) assert.strictEqual(check('nope'), 'wrong');
-  assert.strictEqual(check('secret'), 'ok'); // a success resets the count
-  for (let i = 0; i < 5; i++) assert.strictEqual(check('nope'), 'wrong');
-  assert.strictEqual(check('secret'), 'locked'); // even the right password, while locked
-  clock += 15 * 60 * 1000;
-  assert.strictEqual(check('secret'), 'ok');
-});
-
 test('converts Minecraft ticks to a clock time', () => {
   const { clockTime } = require('./commands');
   assert.strictEqual(clockTime(0), '06:00');
