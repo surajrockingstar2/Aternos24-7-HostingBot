@@ -60,6 +60,10 @@ Set your Minecraft username in `settings.json` → `"commands": { "enabled": tru
 | `!players` | Lists who is online |
 | `!goto <x> <z>` or `!goto <x> <y> <z>` | Walks to coordinates |
 | `!walk <north/south/east/west> [blocks]` | Walks that many blocks in a direction (default 10, at most 200), e.g. `!walk north 20` |
+| `!autowalk [direction]` | Keeps walking straight (the way it faces, or north/south/east/west), jumping over steps, until `!stop`. Stops by itself before lava or a drop of 3+ blocks |
+| `!autowalk <biome>` | Walks to the nearest spot in that biome, e.g. `!autowalk desert` (Minecraft biome names, underscores for spaces: `birch_forest`). Searches about 160 blocks around it, otherwise explores straight ahead for up to 2000 blocks |
+| `!biome` | Says which biome the bot is in |
+| `!autorun [direction]` | Same as `!autowalk`, but sprinting |
 | `!equip <item>` | Holds an item, e.g. `!equip diamond_pickaxe` |
 | `!eat` | Eats its best safe food now |
 | `!armor` | Puts on the best armor it carries |

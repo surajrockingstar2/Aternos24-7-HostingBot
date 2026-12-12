@@ -110,6 +110,20 @@ function walkTarget(x, z, direction, blocksArg) {
   return { x: Math.floor(x) + step[0] * n, z: Math.floor(z) + step[1] * n, blocks: n };
 }
 
+// Nearest point within `radius` of (cx, cz) whose biome is `name`, sampling every `step`
+// blocks; biomeAt(x, z) gives a column's biome name (or undefined where nothing is loaded).
+function nearestBiome(cx, cz, name, biomeAt, radius = 160, step = 4) {
+  let best = null;
+  for (let dx = -radius; dx <= radius; dx += step) {
+    for (let dz = -radius; dz <= radius; dz += step) {
+      const d = Math.hypot(dx, dz);
+      if (d > radius || (best && d >= best.distance) || biomeAt(cx + dx, cz + dz) !== name) continue;
+      best = { x: cx + dx, z: cz + dz, distance: Math.round(d) };
+    }
+  }
+  return best;
+}
+
 // Minecraft time of day in ticks (0 = 06:00, 24000 per day) as a clock, e.g. 18000 -> "00:00".
 function clockTime(ticks) {
   const minutes = Math.floor(((ticks / 1000 + 6) % 24) * 60);
@@ -161,6 +175,8 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   let guardPos = null;
   let guardTarget = null;
   let fishing = false;
+  let autoMove = null; // { sprint, label } while !autowalk / !autorun is holding "forward"
+  let biomeSearch = null; // token of the running !autowalk <biome>; cleared to cancel it
 
   // Everything the bot answers goes through say(), so the web command box can show the replies too.
   const replies = [];
@@ -204,7 +220,14 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     fleeLoop = null;
   }
   // Ends !attack, !guard and fleeing; any command that moves the bot elsewhere calls this.
+  function stopAuto() {
+    if (!autoMove) return;
+    autoMove = null;
+    for (const control of ['forward', 'sprint', 'jump']) bot.setControlState(control, false);
+  }
   function stopFighting() {
+    stopAuto();
+    biomeSearch = null;
     clearInterval(attackLoop);
     endFlee(); // a command given while fleeing overrides the flee
     guardPos = null;
@@ -365,6 +388,15 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       await bot.pathfinder.goto(new goals.GoalXZ(target.x, target.z));
       say(`Arrived at ${location()}.`);
     },
+    autowalk(_player, [target]) {
+      const name = target && target.toLowerCase();
+      if (name && !DIRECTIONS[name] && isBiomeName(name)) return walkToBiome(name);
+      return startAuto(target, false);
+    },
+    biome() {
+      say(`I'm in ${biomeLabel(biomeHere()) || 'an unknown biome'}.`);
+    },
+    autorun(_player, [direction]) { return startAuto(direction, true); },
     async equip(_player, [name]) {
       const item = name && bot.inventory.items().find(i => i.name === name);
       if (!name) return say('Usage: !equip <item>, e.g. !equip diamond_pickaxe');
@@ -447,6 +479,73 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       say(items.length ? items.join(', ') : 'Inventory empty.');
     }
   };
+
+  // ---------- AUTOWALK / AUTORUN: hold "forward" (and sprint) like a player's auto-walk ----------
+  async function startAuto(direction, sprint) {
+    const step = direction && DIRECTIONS[direction.toLowerCase()];
+    const verb = sprint ? 'autorun' : 'autowalk';
+    if (direction && !step) return say(`Usage: !${verb} [north|south|east|west]${sprint ? '' : ' or !autowalk <biome>, e.g. !autowalk desert'}`);
+    stopFighting();
+    bot.pathfinder.setGoal(null);
+    if (step) await bot.lookAt(bot.entity.position.offset(step[0] * 100, 1.62, step[1] * 100), true);
+    bot.setControlState('sneak', false); // sneaking would slow it down and block sprinting
+    bot.setControlState('forward', true);
+    bot.setControlState('sprint', sprint);
+    autoMove = { sprint };
+    const where = direction ? ' ' + { n: 'north', s: 'south', e: 'east', w: 'west' }[direction.toLowerCase()[0]] : '';
+    say(`${sprint ? 'Running' : 'Walking'}${where}. !stop to stop.`);
+  }
+  // Servers send their own biome list on join (1.16.2+) and the bot's registry uses it, so also
+  // accept names from Minecraft's built-in data for this version.
+  const isBiomeName = name => !!(bot.registry.biomesByName?.[name] || require('minecraft-data')(bot.version)?.biomesByName?.[name]);
+  const biomeHere = () => bot.blockAt(bot.entity.position.floored())?.biome?.name;
+  const biomeLabel = name => name && name.replace(/_/g, ' ');
+
+  // !autowalk <biome>: walk to the nearest loaded spot in that biome, or explore straight ahead
+  // 64 blocks at a time (re-searching after each stretch) for up to 2000 blocks.
+  async function walkToBiome(name) {
+    const label = biomeLabel(name);
+    if (biomeHere() === name) return say(`Already in ${label}.`);
+    stopFighting();
+    const search = {};
+    biomeSearch = search;
+    const active = () => biomeSearch === search;
+    const dir = { x: -Math.sin(bot.entity.yaw), z: -Math.cos(bot.entity.yaw) };
+    const y = Math.floor(bot.entity.position.y);
+    const biomeAt = (x, z) => bot.blockAt(new bot.entity.position.constructor(x, y, z))?.biome?.name;
+    const walk = async goal => {
+      try { await bot.pathfinder.goto(goal); return true; } catch (err) {
+        if (active()) { say(`Stopped looking for ${label}: ${err.message}`); biomeSearch = null; }
+        return false;
+      }
+    };
+    say(`Looking for ${label}. !stop to stop.`);
+    for (let travelled = 0, tries = 0; active();) {
+      const pos = bot.entity.position;
+      const spot = nearestBiome(Math.floor(pos.x), Math.floor(pos.z), name, biomeAt);
+      if (spot && tries < 3) {
+        tries++;
+        say(`Found ${label} ${spot.distance} blocks away, walking there.`);
+        if (!await walk(new goals.GoalXZ(spot.x, spot.z)) || !active()) return;
+        if (biomeHere() === name) { biomeSearch = null; return say(`Arrived in ${label} at ${location()}.`); }
+        continue;
+      }
+      if (travelled >= 2000) { biomeSearch = null; return say(`No ${label} within 2000 blocks this way.`); }
+      if (!await walk(new goals.GoalXZ(Math.floor(pos.x + dir.x * 64), Math.floor(pos.z + dir.z * 64)))) return;
+      travelled += 64;
+    }
+  }
+
+  // Each tick: jump over one-block steps, and stop before lava or a drop of 3+ blocks.
+  addInterval(() => {
+    if (!autoMove || !bot.entity) return;
+    bot.setControlState('jump', bot.entity.isCollidedHorizontally);
+    const ahead = bot.entity.position.offset(-Math.sin(bot.entity.yaw), 0, -Math.cos(bot.entity.yaw)).floored();
+    const at = dy => bot.blockAt(ahead.offset(0, dy, 0));
+    if ([0, -1].some(dy => at(dy)?.name === 'lava')) { stopAuto(); return say('Stopped: lava ahead.'); }
+    const solid = b => b && (b.boundingBox === 'block' || b.name === 'water');
+    if (![-1, -2, -3].some(dy => solid(at(dy)))) { stopAuto(); return say('Stopped: drop ahead.'); }
+  }, 100);
 
   // ---------- GUARD: kill hostile mobs within GUARD_RADIUS of guardPos, then walk back ----------
   addInterval(() => {
@@ -557,7 +656,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       // Servers only send a player's position within ~48 blocks, so say where to find the bot.
       return say(`I can't see you. I'm at ${location()}; come within about 40 blocks.`);
     }
-    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time', 'weather', 'cmd', 'say', 'players', 'equip', 'eat', 'armor'].includes(cmd.name)) { // these don't move the bot
+    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time', 'weather', 'cmd', 'say', 'players', 'equip', 'eat', 'armor', 'biome'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
     }
@@ -581,4 +680,4 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   };
 }
 
-module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement, terrainCode, TERRAIN, seedMapUrl, walkTarget };
+module.exports = { commandModule, parseCommand, bestWeapon, makePasswordCheck, clockTime, armorUpgrades, chunkWords, invalidMovement, terrainCode, TERRAIN, seedMapUrl, walkTarget, nearestBiome };
