@@ -161,6 +161,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
   let guardPos = null;
   let guardTarget = null;
   let fishing = false;
+  let autoMove = null; // { sprint, label } while !autowalk / !autorun is holding "forward"
 
   // Everything the bot answers goes through say(), so the web command box can show the replies too.
   const replies = [];
@@ -204,7 +205,13 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
     fleeLoop = null;
   }
   // Ends !attack, !guard and fleeing; any command that moves the bot elsewhere calls this.
+  function stopAuto() {
+    if (!autoMove) return;
+    autoMove = null;
+    for (const control of ['forward', 'sprint', 'jump']) bot.setControlState(control, false);
+  }
   function stopFighting() {
+    stopAuto();
     clearInterval(attackLoop);
     endFlee(); // a command given while fleeing overrides the flee
     guardPos = null;
@@ -365,6 +372,8 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       await bot.pathfinder.goto(new goals.GoalXZ(target.x, target.z));
       say(`Arrived at ${location()}.`);
     },
+    autowalk(_player, [direction]) { return startAuto(direction, false); },
+    autorun(_player, [direction]) { return startAuto(direction, true); },
     async equip(_player, [name]) {
       const item = name && bot.inventory.items().find(i => i.name === name);
       if (!name) return say('Usage: !equip <item>, e.g. !equip diamond_pickaxe');
@@ -447,6 +456,32 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       say(items.length ? items.join(', ') : 'Inventory empty.');
     }
   };
+
+  // ---------- AUTOWALK / AUTORUN: hold "forward" (and sprint) like a player's auto-walk ----------
+  async function startAuto(direction, sprint) {
+    const step = direction && DIRECTIONS[direction.toLowerCase()];
+    const verb = sprint ? 'autorun' : 'autowalk';
+    if (direction && !step) return say(`Usage: !${verb} [north|south|east|west]`);
+    stopFighting();
+    bot.pathfinder.setGoal(null);
+    if (step) await bot.lookAt(bot.entity.position.offset(step[0] * 100, 1.62, step[1] * 100), true);
+    bot.setControlState('sneak', false); // sneaking would slow it down and block sprinting
+    bot.setControlState('forward', true);
+    bot.setControlState('sprint', sprint);
+    autoMove = { sprint };
+    const where = direction ? ' ' + { n: 'north', s: 'south', e: 'east', w: 'west' }[direction.toLowerCase()[0]] : '';
+    say(`${sprint ? 'Running' : 'Walking'}${where}. !stop to stop.`);
+  }
+  // Each tick: jump over one-block steps, and stop before lava or a drop of 3+ blocks.
+  addInterval(() => {
+    if (!autoMove || !bot.entity) return;
+    bot.setControlState('jump', bot.entity.isCollidedHorizontally);
+    const ahead = bot.entity.position.offset(-Math.sin(bot.entity.yaw), 0, -Math.cos(bot.entity.yaw)).floored();
+    const at = dy => bot.blockAt(ahead.offset(0, dy, 0));
+    if ([0, -1].some(dy => at(dy)?.name === 'lava')) { stopAuto(); return say('Stopped: lava ahead.'); }
+    const solid = b => b && (b.boundingBox === 'block' || b.name === 'water');
+    if (![-1, -2, -3].some(dy => solid(at(dy)))) { stopAuto(); return say('Stopped: drop ahead.'); }
+  }, 100);
 
   // ---------- GUARD: kill hostile mobs within GUARD_RADIUS of guardPos, then walk back ----------
   addInterval(() => {
