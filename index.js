@@ -785,7 +785,9 @@ function logWhereConnected() {
   try {
     const socket = bot._client.socket;
     const players = Object.keys(bot.players).filter(name => name !== bot.username);
-    console.log(`[Status] ${bot.username} on ${socket.remoteAddress}:${socket.remotePort}, players online: ${players.join(', ') || 'none'}`);
+    const pos = bot.entity ? bot.entity.position.floored() : null;
+    const where = pos ? `${pos.x}, ${pos.y}, ${pos.z} in ${String(bot.game.dimension).replace('minecraft:', '')}` : 'unknown position';
+    console.log(`[Status] ${bot.username} on ${socket.remoteAddress}:${socket.remotePort} at ${where} (${bot.game.gameMode}), players online: ${players.join(', ') || 'none'}`);
   } catch (e) { /* not connected */ }
 }
 
