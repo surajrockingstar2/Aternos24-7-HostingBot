@@ -64,6 +64,8 @@ Set your Minecraft username in `settings.json` → `"commands": { "enabled": tru
 | `!autowalk <biome>` | Walks to the nearest spot in that biome, e.g. `!autowalk desert` (Minecraft biome names, underscores for spaces: `birch_forest`). Searches about 160 blocks around it, otherwise explores straight ahead for up to 2000 blocks |
 | `!biome` | Says which biome the bot is in |
 | `!autorun [direction]` | Same as `!autowalk`, but sprinting |
+| `!sethome` | Saves where the bot stands as its home |
+| `!home` | Walks back to the saved home (same dimension only). The home is kept in `home.json`, which Render wipes on each redeploy; for a permanent home add `"home": { "x": 0, "y": 64, "z": 0, "dimension": "overworld" }` to `settings.json` |
 | `!equip <item>` | Holds an item, e.g. `!equip diamond_pickaxe` |
 | `!eat` | Eats its best safe food now |
 | `!armor` | Puts on the best armor it carries |

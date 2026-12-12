@@ -164,7 +164,10 @@ const HEAL_TIMEOUT_MS = 90000; // normal regen from 3 to 8 hearts takes about 40
 
 // addInterval: index.js's helper, so every loop here is cleared when the bot reconnects.
 // Returns isBusy(): true while the owner has the bot doing something, so AFK movement pauses.
-function commandModule(bot, { owner, autoEat, addInterval }) {
+function commandModule(bot, { owner, autoEat, addInterval, homeStore }) {
+  // Where !sethome saves and !home reads the home; index.js keeps it in a file so it survives
+  // reconnects. Falls back to memory (e.g. in tests).
+  if (!homeStore) { let saved = null; homeStore = { get: () => saved, set: h => { saved = h; } }; }
   if (!bot.collectBlock) bot.loadPlugin(collectBlock);
   const moves = new Movements(bot); // unlike the AFK movements, these may dig (needed by !collect)
 
@@ -397,6 +400,22 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       say(`I'm in ${biomeLabel(biomeHere()) || 'an unknown biome'}.`);
     },
     autorun(_player, [direction]) { return startAuto(direction, true); },
+    sethome() {
+      const { x, y, z } = bot.entity.position.floored();
+      const dimension = String(bot.game.dimension).replace('minecraft:', '');
+      homeStore.set({ x, y, z, dimension });
+      say(`Home set at ${x}, ${y}, ${z}.`);
+    },
+    async home() {
+      const home = homeStore.get();
+      if (!home) return say('No home set. Use !sethome where you want it.');
+      const here = String(bot.game.dimension).replace('minecraft:', '');
+      if (home.dimension && home.dimension !== here) return say(`Home is in the ${home.dimension.replace(/_/g, ' ')}, I'm in the ${here.replace(/_/g, ' ')}.`);
+      stopFighting();
+      say(`Going home to ${home.x}, ${home.y}, ${home.z}.`);
+      await bot.pathfinder.goto(new goals.GoalNear(home.x, home.y, home.z, 1));
+      say(`Home at ${location()}.`);
+    },
     async equip(_player, [name]) {
       const item = name && bot.inventory.items().find(i => i.name === name);
       if (!name) return say('Usage: !equip <item>, e.g. !equip diamond_pickaxe');
@@ -656,7 +675,7 @@ function commandModule(bot, { owner, autoEat, addInterval }) {
       // Servers only send a player's position within ~48 blocks, so say where to find the bot.
       return say(`I can't see you. I'm at ${location()}; come within about 40 blocks.`);
     }
-    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time', 'weather', 'cmd', 'say', 'players', 'equip', 'eat', 'armor', 'biome'].includes(cmd.name)) { // these don't move the bot
+    if (!['inv', 'stop', 'drop', 'help', 'where', 'health', 'time', 'weather', 'cmd', 'say', 'players', 'equip', 'eat', 'armor', 'biome', 'sethome'].includes(cmd.name)) { // these don't move the bot
       commandMode = true;
       bot.pathfinder.setMovements(moves);
     }
